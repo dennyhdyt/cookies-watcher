@@ -41,21 +41,24 @@ async function catatCookieDilihat() {
 // Batas laju: paling banyak 5 notifikasi per jam. Peringatan tetap tercatat di popup; ini hanya
 // mencegah situs yang membanjiri cookie membuat notifikasi tanpa henti.
 const BATAS_NOTIFIKASI_PER_JAM = 5;
-async function bolehNotifikasi() {
-  try {
-    const sekarang = Date.now();
-    const data = await chrome.storage.session.get("notifJam");
-    let catatan = data.notifJam;
-    if (!catatan || typeof catatan.mulai !== "number" || sekarang - catatan.mulai > 3600000) {
-      catatan = { mulai: sekarang, jumlah: 0 };
+// Dikunci supaya banyak cookie yang berubah bersamaan tidak sama-sama lolos hitungan.
+function bolehNotifikasi() {
+  return navigator.locks.request("notifikasi", async () => {
+    try {
+      const sekarang = Date.now();
+      const data = await chrome.storage.session.get("notifJam");
+      let catatan = data.notifJam;
+      if (!catatan || typeof catatan.mulai !== "number" || sekarang - catatan.mulai > 3600000) {
+        catatan = { mulai: sekarang, jumlah: 0 };
+      }
+      if (catatan.jumlah >= BATAS_NOTIFIKASI_PER_JAM) return false;
+      catatan.jumlah += 1;
+      await chrome.storage.session.set({ notifJam: catatan });
+      return true;
+    } catch (e) {
+      return true; // kalau penyimpanan sesi gagal, jangan sampai peringatan penting hilang
     }
-    if (catatan.jumlah >= BATAS_NOTIFIKASI_PER_JAM) return false;
-    catatan.jumlah += 1;
-    await chrome.storage.session.set({ notifJam: catatan });
-    return true;
-  } catch (e) {
-    return true; // kalau penyimpanan sesi gagal, jangan sampai peringatan penting hilang
-  }
+  });
 }
 
 async function kirimNotifikasi(judul, pesan) {
@@ -73,13 +76,6 @@ async function dalamDaftarPutih(domain) {
   return cocokSalahSatu(domain, await ambilDaftarPutih());
 }
 
-// Cek apakah domain cookie termasuk situs yang dipantau.
-// Kalau ya, kembalikan nama situsnya.
-async function cariSitusPenting(domain) {
-  const daftar = await ambilSitusDipantau();
-  return daftar.find((situs) => cocokDomain(domain, situs));
-}
-
 // Cek apakah ada tab yang sedang membuka situs tersebut.
 async function adaTabTerbuka(situs) {
   const semuaTab = await chrome.tabs.query({});
@@ -95,14 +91,10 @@ async function adaTabTerbuka(situs) {
 
 // ---------- Menyimpan peringatan ----------
 
-// Beberapa cookie bisa berubah hampir bersamaan. Supaya penyimpanan tidak
-// saling menimpa, semua penulisan peringatan dibuat antre satu per satu.
-let antrianTulis = Promise.resolve();
-
+// Beberapa cookie bisa berubah hampir bersamaan, dan popup juga menulis daftar ini.
+// Kunci "peringatan" membuat semua penulisan (latar belakang dan popup) antre satu per satu.
 function tambahPeringatan(peringatan) {
-  const kerja = antrianTulis.then(() => catatPeringatan(peringatan));
-  antrianTulis = kerja.catch(() => {});
-  return kerja;
+  return navigator.locks.request("peringatan", () => catatPeringatan(peringatan));
 }
 
 // Mengembalikan true kalau peringatan baru dicatat, false kalau sudah ada.
@@ -122,25 +114,21 @@ async function catatPeringatan(peringatan) {
     if (baruSaja) return false;
   }
 
-  // Satu domain tiruan cukup satu peringatan, walau cookie-nya banyak.
+  // Satu situs tiruan cukup satu peringatan, walau cookie-nya banyak dan subdomainnya berganti-ganti.
   if (peringatan.jenis === "domain-mirip") {
-    const sudahAda = daftar.some(
-      (p) =>
-        p.jenis === "domain-mirip" &&
-        bersihkanDomain(p.domain) === bersihkanDomain(peringatan.domain)
-    );
+    const utama = (d) => domainUtama(d) || bersihkanDomain(d);
+    const sudahAda = daftar.some((p) => p.jenis === "domain-mirip" && utama(p.domain) === utama(peringatan.domain));
     if (sudahAda) return false;
   }
 
   daftar.unshift(peringatan);
 
-  // Simpan maksimal 50 peringatan terakhir supaya tidak menumpuk.
-  const dipangkas = daftar.slice(0, 50);
+  // Simpan maksimal 50 peringatan, dan paling banyak 20 di antaranya domain mirip,
+  // supaya banjir domain tiruan tidak mendorong keluar peringatan cookie sesi.
+  let jumlahMirip = 0;
+  const dipangkas = daftar.filter((p) => p.jenis !== "domain-mirip" || ++jumlahMirip <= 20).slice(0, 50);
   await chrome.storage.local.set({ peringatan: dipangkas });
-
-  // Angka merah di ikon ekstensi
-  await chrome.action.setBadgeText({ text: String(Math.min(dipangkas.length, 99)) });
-  await chrome.action.setBadgeBackgroundColor({ color: "#d93025" });
+  await perbaruiLencana();
   return true;
 }
 

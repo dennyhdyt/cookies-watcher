@@ -1,6 +1,6 @@
 # Pemantau Cookies (Cookie Watcher)
 
-Version 0.6.3 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
+Version 0.6.4 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
 
 Dikembangkan dengan bantuan Claude (Anthropic). Arah fitur, pengujian di Chrome dan Edge, dan keputusan akhir dari Denny Hidayat; sebagian besar kodenya ditulis Claude, dan riwayat commit menunjukkannya.
 Built with help from Claude (Anthropic). Feature direction, testing in Chrome and Edge, and final decisions are by Denny Hidayat; most of the code was written by Claude, and the commit history shows it.
@@ -163,7 +163,7 @@ A browser extension cannot see Windows programs or services. All it sees is thei
 
 Run `node tests/jalankan.js` (no browser, no installation). These tests also run automatically in GitHub Actions on every change to `main` or pull request, together with `periksa-keamanan.js`.
 
-Browser tests (real Chromium with the extension loaded, 13 suites): `npm ci --ignore-scripts && npx playwright install chromium && npm run test:e2e`. They run in GitHub Actions too (job `uji-chromium`), with the Playwright version pinned exactly. The `tests`, `.github`, `package.json` and `package-lock.json` files are not included in the release zip.
+Browser tests (real Chromium with the extension loaded, 15 suites): `npm ci --ignore-scripts && npx playwright install chromium && npm run test:e2e`. They run in GitHub Actions too (job `uji-chromium`), with the Playwright version pinned exactly. The `tests`, `.github`, `package.json` and `package-lock.json` files are not included in the release zip.
 
 </details>
 
@@ -324,6 +324,6 @@ Ekstensi browser tidak bisa melihat program atau service Windows. Yang terlihat 
 
 Jalankan `node tests/jalankan.js` (tanpa browser, tanpa instalasi). Tes ini juga berjalan otomatis di GitHub Actions setiap ada perubahan ke `main` atau pull request, bersama `periksa-keamanan.js`.
 
-Tes browser (Chromium sungguhan dengan ekstensi terpasang, 13 suite): `npm ci --ignore-scripts && npx playwright install chromium && npm run test:e2e`. Tes ini juga berjalan di GitHub Actions (job `uji-chromium`), dengan versi Playwright yang dikunci tepat. Folder `tests`, `.github`, `package.json` dan `package-lock.json` tidak ikut masuk ke zip rilis.
+Tes browser (Chromium sungguhan dengan ekstensi terpasang, 15 suite): `npm ci --ignore-scripts && npx playwright install chromium && npm run test:e2e`. Tes ini juga berjalan di GitHub Actions (job `uji-chromium`), dengan versi Playwright yang dikunci tepat. Folder `tests`, `.github`, `package.json` dan `package-lock.json` tidak ikut masuk ke zip rilis.
 
 </details>

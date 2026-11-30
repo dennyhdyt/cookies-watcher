@@ -52,15 +52,19 @@ const HALAMAN_BAWAAN = {
 // Daftar ini sebagian saja; sisanya bisa kamu masukkan ke daftar putih.
 const DOMAIN_RESMI_LAIN = [
   "tiktokv.com", "tiktokcdn.com", "googleapis.com", "gstatic.com",
-  "googleusercontent.com", "googlesyndication.com", "googletagmanager.com",
+  "googlesyndication.com", "googletagmanager.com",
   "google-analytics.com", "googleadservices.com", "googlevideo.com",
-  "github.io", "githubusercontent.com", "githubassets.com",
+  "githubusercontent.com", "githubassets.com", "withgoogle.com",
   "facebook.net", "fbcdn.net", "youtube-nocookie.com", "cdninstagram.com",
   "twimg.com", "licdn.com",
 ];
 
 // Akhiran domain bertingkat seperti "co.id" atau "com.sg".
-const SLD_UMUM = ["co", "com", "net", "org", "ac", "go", "or", "gov", "edu", "sch", "web", "mil", "biz"];
+const SLD_UMUM = ["co", "com", "net", "org", "ac", "go", "or", "gov", "edu", "sch", "web", "mil", "biz", "my", "desa", "ponpes"];
+
+// Layanan hosting gratis: tiap pemakai punya subdomain sendiri, jadi "foo.github.io" itu satu situs
+// dan "github.io" sendiri bukan situs. Daftar ini tidak lengkap.
+const AKHIRAN_HOSTING = ["github.io", "blogspot.com", "herokuapp.com", "vercel.app", "netlify.app", "pages.dev", "workers.dev"];
 
 // Kata yang sering dipakai situs tiruan: "facebook-login.com", "google-verify.net", dst.
 const KATA_PENIPUAN = /(login|signin|sign-in|secure|verify|verification|account|support|auth|password|recover|update|helpdesk|security)/;
@@ -112,6 +116,7 @@ function indeksNamaUtama(bagian) {
   if (n >= 3 && bagian[n - 1].length === 2 && SLD_UMUM.includes(bagian[n - 2])) {
     return n - 3;
   }
+  if (n >= 3 && AKHIRAN_HOSTING.includes(bagian.slice(-2).join("."))) return n - 3;
   return Math.max(0, n - 2);
 }
 
@@ -279,7 +284,10 @@ function periksaDomainMirip(domain, daftarSitus) {
   if (cocokSalahSatu(d, DOMAIN_RESMI_LAIN)) return null;
 
   const bagian = d.split(".");
-  const label = bagian.slice(0, -1); // buang akhiran seperti ".com"
+  let label = bagian.slice(0, -1); // buang akhiran seperti ".com"
+  // Di hosting gratis ("foo.github.io") nama hostingnya sendiri bukan bagian yang ditiru.
+  const hosting = AKHIRAN_HOSTING.find((h) => d.endsWith("." + h));
+  if (hosting) label = bagian.slice(0, bagian.length - hosting.split(".").length);
   const idxUtama = indeksNamaUtama(bagian);
 
   // 0) Domain internasional (IDN) yang memakai huruf non-Latin mirip nama merek,
@@ -380,9 +388,10 @@ async function ambilDaftarPutih() {
   return data.daftarPutih || [];
 }
 
-// Situs yang dipantau: daftar tetap (SITUS_BAWAAN).
+// Situs yang dipantau: situs bawaan ditambah situs yang kamu lindungi sendiri.
 async function ambilSitusDipantau() {
-  return SITUS_BAWAAN.slice();
+  const sendiri = (await ambilSitusTerlindungi()).map((x) => x.situs);
+  return SITUS_BAWAAN.concat(sendiri.filter((s) => !SITUS_BAWAAN.includes(s)));
 }
 
 // Pengaturan nama cookie sesi: nama bawaan + nama yang kamu pilih per situs (lewat "Lindungi situs ini").
@@ -392,7 +401,7 @@ async function ambilPengaturanNama() {
   for (const situs of Object.keys(ps)) {
     if (ps[situs].nama.length > 0) perSitus[situs] = ps[situs].nama;
   }
-  return { global: [], perSitus: perSitus };
+  return { perSitus: perSitus };
 }
 
 // ---------- Situs yang kamu lindungi (pilihan per situs) ----------
@@ -609,11 +618,8 @@ async function hapusDataPenyimpananSitus(situs) {
 
 // Daftar nama cookie sesi yang berlaku untuk satu situs.
 function namaSesiUntuk(situs, pengaturan) {
-  let nama = NAMA_COOKIE_SESI.concat(pengaturan.global);
-  if (situs && pengaturan.perSitus[situs]) {
-    nama = nama.concat(pengaturan.perSitus[situs]);
-  }
-  return nama;
+  if (situs && pengaturan.perSitus[situs]) return NAMA_COOKIE_SESI.concat(pengaturan.perSitus[situs]);
+  return NAMA_COOKIE_SESI;
 }
 
 // Daftar nama cookie LOGIN untuk satu situs (nama sesi + nama login tambahan).
@@ -628,15 +634,27 @@ async function ambilHalamanSitus() {
 
 // ---------- Hapus cookie sesi saat browser dibuka ----------
 
+// getAll yang ikut mengambil cookie "partitioned". Chrome lama tidak kenal partitionKey, jadi dicoba tanpa itu.
+async function ambilCookie(saring) {
+  try {
+    return await chrome.cookies.getAll(Object.assign({ partitionKey: {} }, saring));
+  } catch (e) {
+    return chrome.cookies.getAll(saring);
+  }
+}
+
 // Menghapus satu cookie. Chrome butuh alamat (URL) lengkap untuk menghapus.
+// Mengembalikan true kalau cookie benar-benar terhapus (remove memberi null kalau tidak ada yang cocok).
 async function hapusCookie(cookie) {
   const protokol = cookie.secure ? "https://" : "http://";
   const url = protokol + bersihkanDomain(cookie.domain) + cookie.path;
-  await chrome.cookies.remove({
+  const hasil = await chrome.cookies.remove({
     url: url,
     name: cookie.nama || cookie.name,
     storeId: cookie.storeId,
+    partitionKey: cookie.partitionKey,
   });
+  return hasil !== null;
 }
 
 // Daftar situs yang dibersihkan saat browser dibuka: [{ situs, mode }].
@@ -665,6 +683,7 @@ async function ambilHasilBersih() {
 // Nama yang terlalu umum (co.id, com, ...) akan mencakup ribuan situs, jadi ditolak.
 function terlaluUmum(situs) {
   const bagian = situs.split(".");
+  if (AKHIRAN_HOSTING.includes(situs)) return true;
   return bagian.length < 2 || (bagian.length === 2 && SLD_UMUM.includes(bagian[0]));
 }
 
@@ -683,7 +702,7 @@ function domainUtama(domain) {
 // Yang dibaca hanya NAMA cookie, bukan nilainya. Hasil: [{ situs, jumlah }] diurutkan dari abjad.
 async function cariSitusCookieLogin() {
   const pengaturan = await ambilPengaturanNama();
-  const semua = await chrome.cookies.getAll({});
+  const semua = await ambilCookie({});
   const jumlahPerSitus = {};
   for (const cookie of semua) {
     const situs = domainUtama(cookie.domain);
@@ -702,13 +721,12 @@ async function cariSitusCookieLogin() {
 async function hapusCookieSitus(situs, mode, pengaturan) {
   if (terlaluUmum(situs)) return 0; // pengaman kalau data tersimpan rusak
   const nama = namaLoginUntuk(situs, pengaturan);
-  const semua = await chrome.cookies.getAll({ domain: situs });
+  const semua = await ambilCookie({ domain: situs });
   let jumlah = 0;
   for (const cookie of semua) {
     if (!cocokDomain(cookie.domain, situs)) continue;
     if (mode === "sesi" && !nama.includes(cookie.name.toLowerCase())) continue;
-    await hapusCookie(cookie);
-    jumlah++;
+    if (await hapusCookie(cookie)) jumlah++;
   }
   jumlah += await hapusKunciPenyimpananSitus(situs);
   jumlah += await hapusDataPenyimpananSitus(situs);

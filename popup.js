@@ -79,9 +79,11 @@ function buatChip(teksUtama, teksKecil, daftarTombol, kelasKecil) {
 // Menghapus SEMUA cookie milik satu domain (dipakai untuk domain tiruan).
 async function hapusSemuaCookieDomain(domain) {
   const bersih = bersihkanDomain(domain);
-  const semua = await chrome.cookies.getAll({ domain: bersih });
-  for (const cookie of semua) await hapusCookie(cookie);
-  return semua.length;
+  let jumlah = 0;
+  for (const cookie of await ambilCookie({ domain: bersih })) {
+    if (await hapusCookie(cookie)) jumlah++;
+  }
+  return jumlah;
 }
 
 // Merapikan teks yang diketik. "https://www.GitHub.com/abc" -> "github.com"
@@ -175,17 +177,21 @@ async function tampilkanPeringatan() {
 // Membuang satu peringatan. Dikenali lewat isinya (bukan nomor urut),
 // karena daftar bisa bertambah saat popup masih terbuka.
 async function buangPeringatan(p) {
-  const data = await chrome.storage.local.get("peringatan");
-  const sisa = (data.peringatan || []).filter(
-    (x) => !(x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama)
-  );
-  await chrome.storage.local.set({ peringatan: sisa });
+  // kunci yang sama dengan background.js, supaya tidak menimpa peringatan yang baru masuk
+  const sisa = await navigator.locks.request("peringatan", async () => {
+    const data = await chrome.storage.local.get("peringatan");
+    const sisaDaftar = (data.peringatan || []).filter(
+      (x) => !(x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama)
+    );
+    await chrome.storage.local.set({ peringatan: sisaDaftar });
+    return sisaDaftar;
+  });
   await setBadge(sisa.length);
   tampilkanPeringatan();
 }
 
 document.getElementById("bersihkanPeringatan").addEventListener("click", async () => {
-  await chrome.storage.local.set({ peringatan: [] });
+  await navigator.locks.request("peringatan", () => chrome.storage.local.set({ peringatan: [] }));
   await setBadge(0);
   tampilkanPeringatan();
 });
@@ -217,7 +223,7 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
     ambilDaftarPutih(),
     ambilSitusDipantau(),
     ambilPengaturanNama(),
-    chrome.cookies.getAll({}),
+    ambilCookie({}),
   ]);
   wadah.textContent = "";
 
@@ -657,7 +663,7 @@ async function bangunPanelPilih(panel, tab, ada, pesan) {
   panel.textContent = "";
   const [pengaturan, cookies] = await Promise.all([
     ambilPengaturanNama(),
-    chrome.cookies.getAll({ domain: tab.situs }),
+    ambilCookie({ domain: tab.situs }),
   ]);
   const tampil = new Map();
   for (const c of cookies) {

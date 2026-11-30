@@ -147,7 +147,17 @@ async function tunggu(fn, ms = 6000) {
 
   // Klik "Keluar dari semua perangkat": buka halaman + catat waktu cek
   const [halamanKeamanan] = await Promise.all([ctx.waitForEvent('page'), itemSesi.getByText('Keluar dari semua perangkat').click()]);
-  const adaFb = await tunggu(() => diminta.some((u) => /^https:\/\/www\.facebook\.com\/settings\?tab=security/.test(u)) || /facebook\.com\/settings\?tab=security/.test(decodeURIComponent(halamanKeamanan.url())), 20000); // dengan internet sungguhan, Facebook bisa mengalihkan ke halaman login yang memuat alamat tujuan
+  // Alamat harus benar-benar halaman keamanan facebook (host dicek, bukan sekadar teksnya). Kalau tes jalan dengan
+  // internet sungguhan, Facebook bisa mengalihkan ke login.php dengan alamat tujuan di parameter next.
+  const alamatBenar = (u, lapis = 0) => {
+    try {
+      const x = new URL(u);
+      if (x.hostname === 'www.facebook.com' && x.pathname === '/settings' && x.searchParams.get('tab') === 'security') return true;
+      const tujuan = x.searchParams.get('next');
+      return lapis < 2 && !!tujuan && alamatBenar(tujuan, lapis + 1);
+    } catch (e) { return false; }
+  };
+  const adaFb = await tunggu(() => diminta.some((u) => alamatBenar(u)) || alamatBenar(halamanKeamanan.url()), 20000);
   cek('3.6 Tombol "Keluar dari semua perangkat" meminta halaman keamanan facebook yang benar', adaFb, diminta.filter((u) => /facebook\.com/.test(u)).slice(0, 5).join(' ') + ' | url=' + halamanKeamanan.url());
   await halamanKeamanan.close();
 

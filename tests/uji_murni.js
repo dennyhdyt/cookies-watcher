@@ -6,6 +6,7 @@ const f = n => vm.runInContext(n, ctx);
 const periksa = f('periksaDomainMirip'), D = f('SITUS_BAWAAN').concat(['tokopedia.com']);
 
 const harusDitandai = [
+  ['facebook-login.github.io', 'facebook.com'], ['facebook-login.googleusercontent.com', 'facebook.com'],
   ['faceb00k.com', 'facebook.com'], ['facebok.com', 'facebook.com'], ['faceboook.com', 'facebook.com'],
   ['facebook.com.evil.net', 'facebook.com'], ['www.facebook.com.login-evil.xyz', 'facebook.com'],
   ['facebook-login.com', 'facebook.com'], ['google-verify.net', 'google.com'], ['googel.com', 'google.com'],
@@ -17,6 +18,7 @@ const harusDitandai = [
   ['www.g00gle-support.com', 'google.com'],
 ];
 const harusAman = [
+  'withgoogle.com', 'lh3.googleusercontent.com', 'toko.my.id', 'bagus.github.io',
   'facebook.com', 'm.facebook.com', 'accounts.google.com', 'google.co.id', 'google.com.sg', 'www.google.co.id',
   'googleapis.com', 'fonts.gstatic.com', 'foo.github.io', 'raw.githubusercontent.com', 'fbcdn.net', 'static.xx.fbcdn.net',
   'doubleclick.net', 'tokopedia.com', 'shopee.co.id', 'bca.co.id', 'detik.com', 'kompas.com', 'gitlab.com',
@@ -45,8 +47,17 @@ const cek = [
   rel(sekarang - h, sekarang) === 'kemarin', rel(sekarang - 5 * h, sekarang) === '5 hari lalu',
 ];
 const ns = f('namaSesiUntuk');
-const p = { global: ['gg'], perSitus: { 'tokopedia.com': ['_tkp'] } };
-cek.push(ns('tokopedia.com', p).includes('_tkp'), !ns('facebook.com', p).includes('_tkp'), ns('facebook.com', p).includes('gg'), ns(null, p).includes('sessionid'));
+const p = { perSitus: { 'tokopedia.com': ['_tkp'] } };
+cek.push(ns('tokopedia.com', p).includes('_tkp'), !ns('facebook.com', p).includes('_tkp'), ns(null, p).includes('sessionid'));
+
+// Akhiran umum dan hosting gratis: satu pemakai = satu situs, akhirannya sendiri bukan situs.
+const du = f('domainUtama'), tu = f('terlaluUmum');
+cek.push(
+  du('toko.my.id') === 'toko.my.id', tu('my.id'), tu('desa.id'),
+  du('foo.github.io') === 'foo.github.io', tu('github.io'), tu('blogspot.com'),
+  du('a.b.foo.github.io') === 'foo.github.io', !tu('foo.github.io'),
+  du('www.tokopedia.com') === 'tokopedia.com', du('m.bca.co.id') === 'bca.co.id'
+);
 if (cek.some(x => !x)) { gagal++; console.log('FUNGSI WAKTU/KELOMPOK GAGAL', JSON.stringify(cek)); }
 console.log(gagal === 0 ? 'UJI_MURNI_OK (' + (harusDitandai.length + harusAman.length + cek.length) + ' pemeriksaan)' : 'UJI_MURNI_ADA_MASALAH ' + gagal);
 if (gagal !== 0) process.exitCode = 1;

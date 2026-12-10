@@ -19,6 +19,7 @@ const ck = (name, domain, extra) => Object.assign({ name, value: 'v', domain, pa
   let st = await teks(p, '#barisStatus');
   ok('1 kartu status tampil di tab Peringatan (paling atas)', /Status pemantauan/.test(await teks(p, '#panel-peringatan')) && /Pemantauan aktif/.test(st), st);
   ok('1b awal: belum ada perubahan cookie, tidak ada cookie login, pembersihan otomatis mati', /Belum ada perubahan cookie/.test(st) && /Cookie login terdeteksi: 0 di 0 situs/.test(st) && /Pembersihan otomatis: mati/.test(st), st);
+  ok('1c awal: kartu berstatus "belum" dengan ikon ○ (belum ada data, bukan hijau)', (await p.locator('#barisStatus .status.belum').count()) === 1 && st.includes('○'), st);
   ok('1d izin notifikasi terbaca', /Notifikasi diizinkan|Notifikasi diblokir/.test(st), st);
   ok('1e lencana kosong saat belum ada peringatan', (await lencana()) === '');
 
@@ -31,6 +32,7 @@ const ck = (name, domain, extra) => Object.assign({ name, value: 'v', domain, pa
   await p.evaluate(() => tampilkanStatus()); await tidur(500);
   st = await teks(p, '#barisStatus');
   ok('2b "Terakhir melihat perubahan cookie: baru saja"', /Terakhir melihat perubahan cookie: baru saja/.test(st), st);
+  ok('2c setelah ada data: kartu berstatus "ok" dengan ikon ✓', (await p.locator('#barisStatus .status.ok').count()) === 1 && st.includes('✓'), st);
 
   // cookie login & pembersihan otomatis
   await ctx.addCookies([ck('xs', '.facebook.com'), ck('c_user', '.facebook.com'), ck('sessionid', '.instagram.com')]);

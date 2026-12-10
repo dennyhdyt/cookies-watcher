@@ -4,7 +4,7 @@ const akar = path.join(__dirname, '..');
 const ctx = { chrome: { storage: { local: { get: async () => ({}), set() {} }, onChanged: { addListener() {} } } }, navigator: { language: 'id' }, URL };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(akar, 'bahasa.js'), 'utf8') + fs.readFileSync(path.join(akar, 'umum.js'), 'utf8') +
-  ';this.R = rapikanPengaturanSitus; this.J = jenisNamaCookie; this.N = namaLoginUntuk; this.JK = jenisNamaKunci; this.W = rapikanDaftarPutih; this.WV = entriDaftarPutihValid;', ctx);
+  ';this.R = rapikanPengaturanSitus; this.J = jenisNamaCookie; this.N = namaLoginUntuk; this.JK = jenisNamaKunci; this.W = rapikanDaftarPutih; this.WV = entriDaftarPutihValid; this.DU = domainUtama;', ctx);
 let gagal = 0, total = 0;
 const cek = (n, k, d) => { total++; if (!k) { gagal++; console.log('GAGAL ' + n + ' -> ' + JSON.stringify(d)); } };
 const R = (x) => JSON.parse(JSON.stringify(ctx.R(x)));
@@ -57,5 +57,8 @@ cek(
   !ctx.WV('co.id') && !ctx.WV('github.io') && !ctx.WV('appspot.com') && !ctx.WV('com') && ctx.WV('github.com') && ctx.WV('web.de') && ctx.WV('go.com') && ctx.WV('my.com') && ctx.WV('203.0.113.5')
 );
 
+cek('punycode TLD diterima whitelist & domainUtama', ctx.WV('xn--e1afmkfd.xn--p1ai') && ctx.DU('www.xn--e1afmkfd.xn--p1ai') === 'xn--e1afmkfd.xn--p1ai');
+cek('pengaturan situs punycode dipertahankan', !!R({ 'xn--e1afmkfd.xn--p1ai': { nama: ['sid'] } })['xn--e1afmkfd.xn--p1ai']);
+cek('subdomain terlindungi dipertahankan apa adanya', !!R({ 'app.bank.com': { nama: ['sid'] } })['app.bank.com']);
 console.log(gagal === 0 ? 'UJI_LINDUNG_OK (' + total + ' pemeriksaan)' : 'UJI_LINDUNG_ADA_MASALAH ' + gagal);
 if (gagal) process.exitCode = 1;

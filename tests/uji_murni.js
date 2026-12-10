@@ -28,6 +28,12 @@ const harusDitandai = [
   // polaNegara: ccTLD tak dikenal / sering disalahgunakan tidak lagi dianggap versi negara sah
   ['facebook.com.pw', 'facebook.com'], ['twitter.com.ws', 'twitter.com'],
   ['google.com.cc', 'google.com'], ['google.com.zz', 'google.com'], ['google.com.uk', 'google.com'],
+  ['facebook.pw','facebook.com'],['twitter.ws','twitter.com'],['google.cc','google.com'],['facebook.app','facebook.com'],
+  ['facebook.dev','facebook.com'],['facebook.io','facebook.com'],['facebook-masuk.com','facebook.com'],
+  ['facebook-bantuan.com','facebook.com'],['google-keamanan.com','google.com'],['facebook-verifikasi.com','facebook.com'],
+  ['facebook-official.com','facebook.com'],['x-login.com','x.com'],['x.com.evil.com','x.com'],
+  ['instagrarn.com','instagram.com'],['tvvitter.com','twitter.com'],['g00gel.com','google.com'],
+  ['1inked1n.com','linkedin.com'],['600gle.com','google.com'],['face800k.com','facebook.com'],
 ];
 const harusAman = [
   'withgoogle.com', 'lh3.googleusercontent.com', 'toko.my.id', 'bagus.github.io',
@@ -88,6 +94,16 @@ cek.push(
   !tu('my.com'), du('mail.my.com') === 'my.com',
   du('www.tokopedia.com') === 'tokopedia.com', du('m.bca.co.id') === 'bca.co.id'
 );
+// Merek pendek kustom tanpa false positive berlebihan
+for (const [d, ditiru] of [['bca-login.com','bca.co.id'],['bca.evil.com','bca.co.id'],['bc4.co.id','bca.co.id'],['bca.co.id.evil.com','bca.co.id'],['dana-login.id','dana.id']]) {
+  const r = periksa(d, ['bca.co.id','dana.id']);
+  if (!r || r.ditiru !== ditiru) { gagal++; console.log('MEREK PENDEK TIDAK TERDETEKSI:', d, JSON.stringify(r)); }
+}
+for (const d of ['bca.co.id','www.bca.co.id','bcashop.com','danamon.co.id','x.com','xbox.com']) {
+  const r = periksa(d, ['bca.co.id','dana.id','x.com']);
+  if (r) { gagal++; console.log('MEREK PENDEK SALAH TANDA:', d, r.alasan); }
+}
+cek.push(du('xn--e1afmkfd.xn--p1ai') === 'xn--e1afmkfd.xn--p1ai', du('www.xn--e1afmkfd.xn--p1ai') === 'xn--e1afmkfd.xn--p1ai');
 if (cek.some(x => !x)) { gagal++; console.log('FUNGSI WAKTU/KELOMPOK GAGAL', JSON.stringify(cek)); }
 console.log(gagal === 0 ? 'UJI_MURNI_OK (' + (harusDitandai.length + harusAman.length + cek.length) + ' pemeriksaan)' : 'UJI_MURNI_ADA_MASALAH ' + gagal);
 if (gagal !== 0) process.exitCode = 1;

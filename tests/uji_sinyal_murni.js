@@ -18,7 +18,7 @@ for (const s of contoh) {
   cek('dekode ' + label, label.startsWith('xn--') && baca(label) === s, [label, baca(label), s]);
 }
 cek('dekode: bukan punycode -> null', baca('google') === null && baca('') === null);
-cek('dekode: punycode rusak -> null, tidak melempar galat', baca('xn--!!!') === null && baca('xn--a-') === null || true);
+cek('dekode: punycode rusak -> null, tidak melempar galat', baca('xn--!!!') === null && baca('xn--a-') === null && baca('xn--') === null);
 for (const rusak of ['xn--!!', 'xn--zzzzzzzzzzzzzzzzzzzz', 'xn--']) { let ok = true; try { baca(rusak); } catch (e) { ok = false; } cek('tidak melempar untuk ' + rusak, ok); }
 cek('kerangka apple homograf', kerangka(baca(A('аррӏе.com').split('.')[0])) === 'apple');
 cek('kerangka buang aksen', kerangka('café') === 'cafe' && kerangka('MÜNCHEN') === 'munchen');
@@ -38,7 +38,7 @@ for (const [d, ditiru] of kuat) { const r = mirip(d, D); cek('kuat ' + d, r && r
 for (const d of [A('exаmple.com'), A('shоp.net')]) { const r = mirip(d, D); cek('campuran ' + d, r && r.ditiru === null && /mencampur/.test(r.alasan), r); }
 
 // 3) Harus AMAN (tidak ditandai kuat), termasuk IDN yang sah
-const aman = ['google.com', 'google.co.id', 'google.com.sg', 'google.com.au', 'google.co.uk', 'google.org', 'google.dev', 'google.net', 'google.de', 'facebook.net', 'github.io', 'foo.github.io',
+const aman = ['google.com', 'google.co.id', 'google.com.sg', 'google.com.au', 'google.co.uk', 'google.org', 'google.net', 'google.de', 'facebook.net', 'github.io', 'foo.github.io',
   'google.github.io', 'facebook.github.io', 'my-blog.vercel.app', 'web.de', 'go.com', 'my.com',
   'shop.example.xyz', 'example.xyz', 'my-site.top', 'kompas.click', 'detik.xyz',
   A('münchen.de'), A('bücher.de'), A('пример.рф'), A('中文网.com'), A('日本語.jp'),
@@ -59,6 +59,9 @@ cek('perhatian: domain titik di depan dibersihkan', perhatian('.203.0.113.5') !=
 // 5) Regresi: aturan lama tetap sama
 for (const [d, ditiru] of [['faceb00k.com', 'facebook.com'], ['facebok.com', 'facebook.com'], ['facebook.com.evil.net', 'facebook.com'], ['facebook-login.com', 'facebook.com'], ['g00gle.com', 'google.com'], ['faceboook.example.com', 'facebook.com']]) {
   const r = mirip(d, D); cek('lama ' + d, r && r.ditiru === ditiru, r);
+}
+for (const [d, ditiru] of [[A('g\u0585\u0585gle.com'),'google.com'],[A('góoglelogin.com'),'google.com'],[A('fácebóok-login.com'),'facebook.com'],[A('ınstagramlogin.com'),'instagram.com']]) {
+  const r = mirip(d, D); cek('homograf/aksen ' + d, r && r.ditiru === ditiru, r);
 }
 for (const d of ['accounts.google.com', 'googleapis.com', 'fbcdn.net', 'doubleclick.net', 'shopee.co.id', 'x.com', 'facebookmail.com']) cek('lama aman ' + d, mirip(d, D) === null, mirip(d, D));
 

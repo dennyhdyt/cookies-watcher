@@ -15,11 +15,11 @@
     </header>
 
     <nav class="tab" role="tablist" data-i18n-aria="tab.aria">
-      <button role="tab" id="tab-peringatan" data-panel="panel-peringatan" aria-selected="true"><span data-i18n="tab.peringatan"></span></button>
-      <button role="tab" id="tab-pindai" data-panel="panel-pindai" aria-selected="false"><span data-i18n="tab.pindai"></span></button>
-      <button role="tab" id="tab-ekstensi" data-panel="panel-ekstensi" aria-selected="false"><span data-i18n="tab.ekstensi"></span></button>
-      <button role="tab" id="tab-bersih" data-panel="panel-bersih" aria-selected="false"><span data-i18n="tab.bersih"></span></button>
-      <button role="tab" id="tab-pengaturan" data-panel="panel-pengaturan" aria-selected="false"><span data-i18n="tab.pengaturan"></span></button>
+      <button role="tab" id="tab-peringatan" data-panel="panel-peringatan" aria-controls="panel-peringatan" aria-selected="true"><span data-i18n="tab.peringatan"></span></button>
+      <button role="tab" id="tab-pindai" data-panel="panel-pindai" aria-controls="panel-pindai" aria-selected="false"><span data-i18n="tab.pindai"></span></button>
+      <button role="tab" id="tab-ekstensi" data-panel="panel-ekstensi" aria-controls="panel-ekstensi" aria-selected="false"><span data-i18n="tab.ekstensi"></span></button>
+      <button role="tab" id="tab-bersih" data-panel="panel-bersih" aria-controls="panel-bersih" aria-selected="false"><span data-i18n="tab.bersih"></span></button>
+      <button role="tab" id="tab-pengaturan" data-panel="panel-pengaturan" aria-controls="panel-pengaturan" aria-selected="false"><span data-i18n="tab.pengaturan"></span></button>
     </nav>
 
     <div class="panel" id="panel-peringatan" role="tabpanel" aria-labelledby="tab-peringatan">
@@ -45,7 +45,7 @@
       <h2 data-i18n="pindai.judul"></h2>
       <p class="info" data-i18n="pindai.info"></p>
       <button id="tombolPindai" data-i18n="pindai.tombol"></button>
-      <div id="hasilPindai"></div>
+      <div id="hasilPindai" role="status" aria-live="polite"></div>
     </section>
 
     </div>
@@ -75,12 +75,12 @@
       <h3 data-i18n="lindung.judul"></h3>
       <p class="info" data-i18n="lindung.info"></p>
       <div id="daftarLindungi"></div>
-      <div id="statusBersih" class="info"></div>
+      <div id="statusBersih" class="info" role="status" aria-live="polite"></div>
       <div id="riwayatBersih" class="info"></div>
       <div class="baris">
         <button id="tombolBersihkanSekarang" class="kecil" data-i18n="bersih.sekarang"></button>
       </div>
-      <div id="pesanBersih" class="info"></div>
+      <div id="pesanBersih" class="info" role="status" aria-live="polite"></div>
     </section>
     </div>
 
@@ -89,10 +89,11 @@
       <summary data-i18n="set.putih"></summary>
       <p class="info" data-i18n="set.putih.info"></p>
       <div class="baris">
-        <input id="inputSitus" type="text" data-i18n-placeholder="set.putih.input" />
+        <label class="sr-only" for="inputSitus" data-i18n="set.putih.label"></label>
+        <input id="inputSitus" type="text" data-i18n-placeholder="set.putih.input" data-i18n-aria="set.putih.label" />
         <button id="tombolTambah" data-i18n="btn.tambah"></button>
       </div>
-      <div id="pesanDaftarPutih" class="info"></div>
+      <div id="pesanDaftarPutih" class="info" role="status" aria-live="polite"></div>
       <div id="daftarPutih"></div>
     </details>
     </div>

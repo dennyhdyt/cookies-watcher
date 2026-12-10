@@ -132,7 +132,7 @@ const AKHIRAN_HOSTING_TIRUAN = AKHIRAN_HOSTING.filter((h) => h !== "github.io");
 const AKHIRAN_PUBLIK = new Set([...AKHIRAN_CCSLD, ...AKHIRAN_HOSTING]);
 
 // Kata yang sering dipakai situs tiruan: "facebook-login.com", "google-verify.net", dst.
-const KATA_PENIPUAN = /(login|signin|sign-in|secure|verify|verification|account|support|auth|password|recover|update|helpdesk|security)/;
+const KATA_PENIPUAN = /(login|signin|sign-in|secure|verify|verification|verifikasi|account|akun|support|bantuan|auth|password|recover|update|helpdesk|help|security|keamanan|masuk|resmi|official|confirm|konfirmasi|reset|2fa|sso|otp)/;
 
 // Akhiran domain yang sangat sering dipakai situs penipuan karena murah atau gratis.
 // Hanya menjadi tanda kalau dipadukan dengan nama merek (misalnya "google.xyz");
@@ -141,6 +141,7 @@ const AKHIRAN_SERING_DISALAHGUNAKAN = [
   "xyz", "top", "tk", "ml", "ga", "cf", "gq", "click", "work", "loan", "zip", "mov",
   "icu", "buzz", "cyou", "monster", "cfd", "sbs", "rest", "bid", "win", "stream",
   "vip", "club", "site", "online", "shop", "live", "link", "bond", "quest", "autos",
+  "pw", "ws", "cc", "pro", "app", "dev", "io",
 ];
 
 // Huruf Kiril/Yunani yang sekilas sama dengan huruf Latin, untuk mengenali serangan
@@ -154,20 +155,23 @@ const HURUF_MIRIP = {
   "ο": "o", "ν": "v", "α": "a", "ρ": "p",
   "ι": "i", "κ": "k", "ϲ": "c",                   // Yunani
   "ɡ": "g", "ɑ": "a", "ı": "i",                   // Latin khusus
+  "օ": "o", "ո": "n", "ս": "u", "ց": "g", "հ": "h", // Armenia mirip Latin
+  "Ꭺ": "a", "Ꭼ": "e", "Ꭵ": "i", "Ꮎ": "o", "Ꮯ": "c", "Ꮐ": "g", // Cherokee mirip Latin
 };
 
 // ---------- Domain ----------
 
 // Menghapus titik di depan domain. Contoh: ".facebook.com" -> "facebook.com"
 function bersihkanDomain(domain) {
-  return domain.replace(/^\./, "");
+  return String(domain || "").trim().toLowerCase().replace(/^\./, "").replace(/\.+$/, "");
 }
 
 // Apakah domain ini adalah situs tersebut atau subdomainnya?
 // Contoh: "accounts.google.com" cocok dengan "google.com".
 function cocokDomain(domain, situs) {
-  const d = bersihkanDomain(domain).toLowerCase();
-  return d === situs || d.endsWith("." + situs);
+  const d = bersihkanDomain(domain);
+  const t = bersihkanDomain(situs);
+  return !!t && (d === t || d.endsWith("." + t));
 }
 
 function cocokSalahSatu(domain, daftarSitus) {
@@ -214,10 +218,17 @@ function jarakEdit(a, b) {
 // Mengganti angka/simbol yang biasa dipakai meniru huruf. "g00gle" -> "google"
 // Angka 1 bisa berarti "l" atau "i", jadi hasilnya dua kemungkinan.
 function variasiLeet(teks) {
-  const peta = { "0": "o", "3": "e", "4": "a", "5": "s", "7": "t", "$": "s", "@": "a" };
+  const peta = { "0": "o", "3": "e", "4": "a", "5": "s", "6": "g", "7": "t", "8": "b", "$": "s", "@": "a" };
   let dasar = "";
   for (const huruf of teks) dasar += peta[huruf] || huruf;
-  return [dasar.replace(/1/g, "l"), dasar.replace(/1/g, "i")];
+  dasar = dasar.replace(/rn/g, "m").replace(/vv/g, "w");
+  // Angka 1 bisa berarti "l" atau "i" dan bisa berbeda per posisi ("1inked1n").
+  let hasil = [""];
+  for (const huruf of dasar) {
+    if (huruf === "1") hasil = hasil.flatMap((x) => [x + "l", x + "i"]).slice(0, 16);
+    else hasil = hasil.map((x) => x + huruf);
+  }
+  return [...new Set(hasil)];
 }
 
 // ---------- Domain internasional (IDN / punycode) ----------
@@ -270,9 +281,11 @@ function dekodePunycode(masukan) {
 
 // "xn--mnchen-3ya" -> teks aslinya. Mengembalikan null kalau bukan label IDN yang sah.
 function bacaLabelIdn(label) {
-  if (!label.startsWith("xn--")) return null;
+  if (!/^xn--[a-z0-9-]+$/.test(label) || label.length <= 4) return null;
   try {
-    return dekodePunycode(label.slice(4));
+    const hasil = dekodePunycode(label.slice(4));
+    // Label punycode sah selalu memuat huruf non-ASCII; hasil ASCII murni berarti rusak.
+    return hasil && /[^\x00-\x7f]/.test(hasil) ? hasil : null;
   } catch (e) {
     return null;
   }
@@ -291,7 +304,7 @@ function kerangkaHuruf(teks) {
 
 // Satu nama yang memuat huruf Latin sekaligus huruf Kiril/Yunani hampir selalu penyamaran.
 function campuranHuruf(teks) {
-  return /[a-z]/.test(teks) && /[Ͱ-ϿЀ-ӿԀ-ԯ]/.test(teks);
+  return /[a-z]/.test(teks) && /[Ͱ-ϿЀ-ӿԀ-ԯ\u0530-\u058f\u13a0-\u13ff]/.test(teks);
 }
 
 // Alamat IPv4 yang bukan alamat jaringan lokal (rumah, kantor, komputer sendiri).
@@ -310,6 +323,13 @@ function ipPublik(d) {
   return true;
 }
 
+function ip6Publik(d) {
+  const h = d.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!h.includes(":")) return false;
+  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("::ffff:127.") || h.startsWith("::ffff:10.") || h.startsWith("::ffff:192.168.")) return false;
+  return /^[0-9a-f:]+$/.test(h) && h.includes("::") || /^[0-9a-f]+(:[0-9a-f]+){7}$/.test(h);
+}
+
 // Tanda yang lebih lemah daripada "domain mirip": alamat IP publik atau domain
 // internasional (punycode). Situs sah kadang begini juga, jadi hasilnya hanya
 // ditampilkan di pemindaian, tanpa notifikasi. Hasilnya null atau { alasan }.
@@ -317,7 +337,7 @@ function periksaDomainPerhatian(domain) {
   const d = bersihkanDomain(domain).toLowerCase();
   const alasan = [];
 
-  if (ipPublik(d)) {
+  if (ipPublik(d) || ip6Publik(d)) {
     alasan.push(tr("a.ip"));
   }
 
@@ -338,115 +358,89 @@ function periksaDomainPerhatian(domain) {
 // Cookie pelacak pihak ketiga yang biasa (misalnya dari jaringan iklan) TIDAK
 // ditandai di sini, karena jumlahnya sangat banyak dan umumnya bukan pencurian.
 function periksaDomainMirip(domain, daftarSitus) {
-  const d = bersihkanDomain(domain).toLowerCase();
+  const d = bersihkanDomain(domain);
   if (!d || !d.includes(".") || /^[0-9.]+$/.test(d)) return null;
-  // Nama domain yang sah paling panjang 253 karakter; yang lebih panjang tidak diproses (anti-macet).
   if (d.length > 253) return null;
-
-  // Domain asli situs yang dipantau, atau domain resmi lain: aman.
-  if (cocokSalahSatu(d, daftarSitus)) return null;
+  const daftar = (Array.isArray(daftarSitus) ? daftarSitus : []).map(bersihkanDomain).filter(Boolean);
+  if (cocokSalahSatu(d, daftar)) return null;
   if (cocokSalahSatu(d, DOMAIN_RESMI_LAIN)) return null;
 
   const bagian = d.split(".");
-  let label = bagian.slice(0, -1); // buang akhiran seperti ".com"
-  // Di hosting gratis ("foo.github.io") nama hostingnya sendiri bukan bagian yang ditiru.
+  let label = bagian.slice(0, -1);
   const hosting = AKHIRAN_HOSTING.find((h) => d.endsWith("." + h));
   if (hosting) label = bagian.slice(0, bagian.length - hosting.split(".").length);
   const idxUtama = indeksNamaUtama(bagian);
+  // Label IDN dibandingkan lewat kerangkanya (aksen/homograf dilipat), bukan punycode mentah.
+  const labelTeks = label.map((l) => {
+    const asli = bacaLabelIdn(l);
+    return asli ? kerangkaHuruf(asli) : l;
+  });
 
-  // 0) Domain internasional (IDN) yang memakai huruf non-Latin mirip nama merek,
-  //    atau mencampur huruf Latin dengan huruf Kiril/Yunani dalam satu nama.
-  //    Domain IDN biasa (misalnya "munchen" berumlaut) tidak ditandai di sini.
   for (const bagianIdn of bagian) {
     const asli = bacaLabelIdn(bagianIdn);
     if (!asli) continue;
     const kerangka = kerangkaHuruf(asli);
-
-    for (const situs of daftarSitus) {
+    for (const situs of daftar) {
       const merek = merekDari(situs);
-      if (merek.length < 5) continue;
-      if (kerangka === merek || (kerangka.length >= 5 && jarakEdit(kerangka, merek) === 1)) {
-        return {
-          ditiru: situs,
-          alasan: tr("m.homograf", { m: merek }),
-        };
+      if (kerangka === merek || (merek.length >= 5 && kerangka.length >= 5 && jarakEdit(kerangka, merek) === 1)) {
+        return { ditiru: situs, alasan: tr("m.homograf", { m: merek }) };
       }
     }
-
-    if (campuranHuruf(asli)) {
-      return {
-        ditiru: null,
-        alasan: tr("m.campuran"),
-      };
-    }
+    if (campuranHuruf(asli)) return { ditiru: null, alasan: tr("m.campuran") };
   }
 
-  for (const situs of daftarSitus) {
+  for (const situs of daftar) {
     const merek = merekDari(situs);
-    if (merek.length < 5) continue; // nama pendek (misal "x") terlalu sering salah cocok
-
-    // 1) Memuat alamat resmi lengkap, tapi bukan milik situs itu.
-    //    Contoh: "google.com.evil.net", "facebook.com.pw". Versi negara hanya diterima
-    //    untuk pasangan ccSLD yang dikenal (misalnya "google.com.sg").
+    // 1) Alamat resmi lengkap tertanam, untuk semua panjang merek (x.com.evil, bca.co.id.evil).
     const polaNegara = new RegExp("(^|\\.)" + situs.replace(/\./g, "\\.") + "\\.[a-z]{2}$");
     const cocokNegara = situs.split(".").length === 2 && polaNegara.test(d);
     const ccSld = cocokNegara ? bagian.slice(-2).join(".") : "";
-    if (d.includes(situs) && !(cocokNegara && AKHIRAN_CCSLD.has(ccSld))) {
+    if (new RegExp("(^|\\.)" + situs.replace(/\./g, "\\.") + "(\\.|$)").test(d) && !(cocokNegara && AKHIRAN_CCSLD.has(ccSld))) {
       return { ditiru: situs, alasan: tr("m.alamat", { s: situs }) };
     }
-
-    for (let i = 0; i < label.length; i++) {
-      const l = label[i];
-
-      // 2) Nama merek dipakai sebagai subdomain domain lain. Contoh: "facebook.evil.com"
-      if (l === merek) {
-        if (i !== idxUtama) {
-          return { ditiru: situs, alasan: tr("m.subdomain", { m: merek }) };
-        }
-
-        // 2b) Nama persis sama, tetapi di akhiran yang sering disalahgunakan atau
-        //     di layanan hosting gratis/bersama (misalnya "facebook.vercel.app").
-        //     Akhiran negara seperti "google.co.id" wajar.
-        const akhiran = bagian[bagian.length - 1];
-        if (AKHIRAN_SERING_DISALAHGUNAKAN.includes(akhiran)) {
-          return {
-            ditiru: situs,
-            alasan: tr("m.akhiran", { m: merek, a: akhiran }),
-          };
-        }
-        if (hosting && AKHIRAN_HOSTING_TIRUAN.includes(hosting)) {
-          return {
-            ditiru: situs,
-            alasan: tr("m.hosting", { m: merek, a: hosting }),
-          };
-        }
-        continue; // nama sama dengan akhiran lain (google.co.id) wajar
-      }
-
-      // 3) Huruf diganti angka/simbol. Contoh: "faceb00k"
-      if (variasiLeet(l).includes(merek)) {
-        return { ditiru: situs, alasan: tr("m.leet", { m: merek }) };
-      }
-
-      // 4) Salah ketik yang nyaris sama. Contoh: "facebok", "googel"
-      if (l.length >= 5 && jarakEdit(l, merek) === 1) {
-        return { ditiru: situs, alasan: tr("m.mirip", { m: merek }) };
-      }
-
-      // 5) Memuat nama merek dengan kata pancingan. Contoh: "facebook-login"
-      if (l.includes(merek) && KATA_PENIPUAN.test(l)) {
+    // Merek 1 huruf: hanya pola sangat spesifik (x-login) agar tidak salah tanda.
+    if (merek.length < 3) {
+      if (labelTeks.some((l) => new RegExp("^" + merek + "[-_](" + KATA_PENIPUAN.source.slice(1, -1) + ")$").test(l))) {
         return { ditiru: situs, alasan: tr("m.pancing", { m: merek }) };
       }
-
-      // 6) Salah ketik atau angka pengganti huruf, dipadukan dengan kata pancingan.
-      //    Contoh: "faceb00k-login", "facebok-verify", "faceb00klogin"
+      continue;
+    }
+    const pendek = merek.length < 5;
+    for (let i = 0; i < labelTeks.length; i++) {
+      const l = labelTeks[i];
+      if (l === merek) {
+        if (i !== idxUtama) return { ditiru: situs, alasan: tr("m.subdomain", { m: merek }) };
+        const akhiran = bagian[bagian.length - 1];
+        if (!hosting && !AKHIRAN_HOSTING.includes(d) && AKHIRAN_SERING_DISALAHGUNAKAN.includes(akhiran)) {
+          return { ditiru: situs, alasan: tr("m.akhiran", { m: merek, a: akhiran }) };
+        }
+        if (hosting && AKHIRAN_HOSTING_TIRUAN.includes(hosting)) {
+          return { ditiru: situs, alasan: tr("m.hosting", { m: merek, a: hosting }) };
+        }
+        continue;
+      }
+      // Leet persis berlaku juga merek pendek (bc4); leet+typo hanya merek >=5.
+      const variasi = variasiLeet(l);
+      if (variasi.includes(merek)) return { ditiru: situs, alasan: tr("m.leet", { m: merek }) };
+      if (!pendek && l.length >= 5 && (jarakEdit(l, merek) === 1 || variasi.some((v) => v.length >= 5 && jarakEdit(v, merek) === 1))) {
+        return { ditiru: situs, alasan: tr("m.mirip", { m: merek }) };
+      }
+      if (!pendek && l.length > merek.length && l.endsWith(merek)) {
+        return { ditiru: situs, alasan: tr("m.pancing", { m: merek }) };
+      }
+      if (l.includes(merek) && KATA_PENIPUAN.test(l)) {
+        // Merek pendek harus jadi potongan utuh (bca-login), bukan substring kata lain.
+        if (!pendek || l.split(/[-_]/).includes(merek) || l.startsWith(merek) && KATA_PENIPUAN.test(l.slice(merek.length))) {
+          return { ditiru: situs, alasan: tr("m.pancing", { m: merek }) };
+        }
+      }
       if (KATA_PENIPUAN.test(l)) {
-        const potongan = l.split(/[-_]/).filter((x) => x.length >= 5);
+        const potongan = l.split(/[-_]/).filter((x) => x.length >= 3);
         const potonganMirip = potongan.some((x) =>
-          variasiLeet(x).some((v) => v === merek || (v.length >= 5 && jarakEdit(v, merek) === 1))
+          variasiLeet(x).some((v) => v === merek || (!pendek && v.length >= 5 && jarakEdit(v, merek) === 1))
         );
-        const menyatu = variasiLeet(l).some((v) => v.includes(merek));
-        if (potonganMirip || menyatu) {
+        const menyatu = variasi.some((v) => v.includes(merek));
+        if (potonganMirip || (!pendek && menyatu)) {
           return { ditiru: situs, alasan: tr("m.gabungan", { m: merek }) };
         }
       }
@@ -461,7 +455,25 @@ function periksaDomainMirip(domain, daftarSitus) {
 function entriDaftarPutihValid(d) {
   if (typeof d !== "string" || !d || d.length > 253) return false;
   if (terlaluUmum(d)) return false;
-  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) || ipPublik(d);
+  return namaDomainValid(d) || ipPublik(d);
+}
+
+// Nama domain sah termasuk TLD punycode (xn--p1ai); label tidak boleh kosong/berawalan strip.
+function namaDomainValid(d) {
+  return typeof d === "string" && d.length <= 253 &&
+    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$/.test(d);
+}
+function daftarAman(v) { return Array.isArray(v) ? v : []; }
+// Normalisasi entri situs tersimpan: kecil, tanpa www./titik, tolak terlalu umum/rusak, dedup.
+function rapikanSitusTersimpan(v) {
+  const hasil = [];
+  for (const x of daftarAman(v)) {
+    if (typeof x !== "string") continue;
+    const d = bersihkanDomain(x).replace(/^www\./, "");
+    if (!namaDomainValid(d) || terlaluUmum(d) || hasil.includes(d)) continue;
+    hasil.push(d);
+  }
+  return hasil;
 }
 
 // Membersihkan daftar putih dari penyimpanan: entri rusak, bukan string, atau terlalu umum dibuang.
@@ -544,9 +556,9 @@ function rapikanPengaturanSitus(mentah) {
   const hasil = {};
   if (!mentah || typeof mentah !== "object" || Array.isArray(mentah)) return hasil;
   for (const kunci of Object.keys(mentah)) {
-    const situs = String(kunci).toLowerCase();
+    const situs = bersihkanDomain(kunci).replace(/^www\./, "");
     const isi = mentah[kunci];
-    if (!situs || terlaluUmum(situs) || !isi || typeof isi !== "object") continue;
+    if (!namaDomainValid(situs) || terlaluUmum(situs) || !isi || typeof isi !== "object" || Array.isArray(isi)) continue;
     const nama = (Array.isArray(isi.nama) ? isi.nama : [])
       .filter((x) => typeof x === "string")
       .map((x) => x.toLowerCase())
@@ -583,8 +595,8 @@ async function ambilPengaturanSitus() {
 // Menyimpan semua pilihan satu situs sekaligus (cookie pilihan, kapan dihapus, data penyimpanan).
 // opsi: { nama: [], semua: bool, origins: [], tabTutup: bool, browserDibuka: bool }
 async function simpanPerlindunganSitus(situs, opsi) {
-  situs = String(situs || "").toLowerCase();
-  if (!situs || terlaluUmum(situs)) return false;
+  situs = bersihkanDomain(situs).replace(/^www\./, "");
+  if (!namaDomainValid(situs) || terlaluUmum(situs)) return false;
   const ps = await ambilPengaturanSitus();
   ps[situs] = { nama: opsi.nama || [], semua: opsi.semua === true, origins: opsi.origins || [], kunci: opsi.kunci || [] };
   const rapi = rapikanPengaturanSitus(ps);
@@ -598,6 +610,7 @@ async function simpanPerlindunganSitus(situs, opsi) {
 
 // Mengeluarkan satu situs dari semua daftar perlindungan.
 async function hapusPerlindunganSitus(situs) {
+  situs = bersihkanDomain(situs).replace(/^www\./, "");
   const ps = await ambilPengaturanSitus();
   delete ps[situs];
   const tab = (await ambilHapusSaatTabTutup()).filter((x) => x !== situs);
@@ -690,8 +703,7 @@ async function hapusKunciPenyimpananSitus(situs) {
       continue;
     }
     if (alamat.protocol !== "https:" && alamat.protocol !== "http:") continue;
-    if (domainUtama(alamat.hostname) !== situs || sudah.has(alamat.origin)) continue;
-    sudah.add(alamat.origin);
+    if (!cocokDomain(alamat.hostname, situs) || sudah.has(alamat.origin)) continue;
     try {
       const hasil = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -711,6 +723,7 @@ async function hapusKunciPenyimpananSitus(situs) {
           return n;
         },
       });
+      sudah.add(alamat.origin);
       jumlah += (hasil && hasil[0] && hasil[0].result) || 0;
     } catch (e) {}
   }
@@ -764,7 +777,8 @@ async function ambilCookie(saring) {
 // Mengembalikan true kalau cookie benar-benar terhapus (remove memberi null kalau tidak ada yang cocok).
 async function hapusCookie(cookie) {
   const protokol = cookie.secure ? "https://" : "http://";
-  const url = protokol + bersihkanDomain(cookie.domain) + cookie.path;
+  const jalur = String(cookie.path || "/").replace(/\?/g, "%3F").replace(/#/g, "%23");
+  const url = protokol + bersihkanDomain(cookie.domain) + (jalur.startsWith("/") ? jalur : "/" + jalur);
   const rincian = {
     url: url,
     name: cookie.nama || cookie.name,
@@ -783,21 +797,25 @@ async function hapusCookie(cookie) {
 // Data lama berupa teks biasa (sebelum ada mode) dianggap mode "sesi".
 async function ambilHapusSaatBuka() {
   const data = await chrome.storage.local.get("hapusSaatBuka");
-  return (data.hapusSaatBuka || [])
-    .map((x) => (typeof x === "string" ? { situs: x, mode: "sesi" } : x))
-    .filter((x) => x && typeof x.situs === "string")
-    .map((x) => ({ situs: x.situs, mode: x.mode === "semua" ? "semua" : "sesi" }));
+  const hasil = [];
+  for (const x of daftarAman(data.hapusSaatBuka)) {
+    const mentah = typeof x === "string" ? x : x && typeof x.situs === "string" ? x.situs : "";
+    const situs = bersihkanDomain(mentah).replace(/^www\./, "");
+    if (!namaDomainValid(situs) || terlaluUmum(situs) || hasil.some((y) => y.situs === situs)) continue;
+    hasil.push({ situs: situs, mode: x && x.mode === "semua" ? "semua" : "sesi" });
+  }
+  return hasil;
 }
 
 // Catatan 8 pembersihan terakhir: [{ waktu, sumber, jumlah }], terbaru di depan.
 async function ambilRiwayatBersih() {
   const data = await chrome.storage.local.get("riwayatBersih");
-  return data.riwayatBersih || [];
+  return daftarAman(data.riwayatBersih).filter((x) => x && typeof x === "object" && typeof x.waktu === "number");
 }
 
 async function ambilHasilBersih() {
   const data = await chrome.storage.local.get("hasilBersih");
-  return data.hasilBersih || null;
+  return data.hasilBersih && typeof data.hasilBersih === "object" && !Array.isArray(data.hasilBersih) ? data.hasilBersih : null;
 }
 
 // Nama yang terlalu umum (co.id, github.io, appspot.com, com, ...) akan mencakup ribuan situs, jadi ditolak.
@@ -811,8 +829,8 @@ function terlaluUmum(situs) {
 // Domain utama sebuah situs. "www.facebook.com" -> "facebook.com", "m.tokokita.co.id" -> "tokokita.co.id".
 // Mengembalikan null untuk alamat IP, localhost, dan bentuk lain yang bukan nama situs.
 function domainUtama(domain) {
-  const d = bersihkanDomain(domain).toLowerCase();
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) return null;
+  const d = bersihkanDomain(domain);
+  if (!namaDomainValid(d)) return null;
   const bagian = d.split(".");
   return bagian.slice(indeksNamaUtama(bagian)).join(".");
 }
@@ -839,18 +857,36 @@ async function cariSitusCookieLogin() {
 // Menghapus cookie satu situs (termasuk subdomain).
 // Mode "sesi" hanya menghapus cookie yang namanya ada di daftar nama sesi;
 // mode "semua" menghapus semua cookie situs itu. Mengembalikan jumlah yang dihapus.
-async function hapusCookieSitus(situs, mode, pengaturan) {
-  if (terlaluUmum(situs)) return 0; // pengaman kalau data tersimpan rusak
+async function hapusCookieSitus(situs, mode, pengaturan, ketat) {
+  situs = bersihkanDomain(situs).replace(/^www\./, "");
+  if (!namaDomainValid(situs) || terlaluUmum(situs)) return 0;
   const nama = namaLoginUntuk(situs, pengaturan);
-  const semua = await ambilCookie({ domain: situs });
-  let jumlah = 0;
-  for (const cookie of semua) {
-    if (!cocokDomain(cookie.domain, situs)) continue;
-    if (mode === "sesi" && !nama.includes(cookie.name.toLowerCase())) continue;
-    if (await hapusCookie(cookie)) jumlah++;
+  let semua = await ambilCookie({ domain: situs });
+  // Cookie sesi domain induk (.bank.com) dipakai subdomain terlindungi; ikut ambil untuk mode sesi.
+  const induk = domainUtama(situs);
+  if (mode === "sesi" && induk && induk !== situs) {
+    try {
+      const ekstra = await ambilCookie({ domain: induk });
+      const kunci = new Set(semua.map((c) => [c.domain, c.name, c.path, c.storeId].join("|")));
+      for (const c of ekstra) if (!kunci.has([c.domain, c.name, c.path, c.storeId].join("|"))) semua.push(c);
+    } catch (e) {}
   }
-  jumlah += await hapusKunciPenyimpananSitus(situs);
-  jumlah += await hapusDataPenyimpananSitus(situs);
+  let jumlah = 0;
+  let gagalHapus = 0;
+  for (const cookie of semua) {
+    const cocok = cocokDomain(cookie.domain, situs) || (mode === "sesi" && cocokDomain(situs, cookie.domain));
+    if (!cocok) continue;
+    if (mode === "sesi" && !nama.includes(String(cookie.name || "").toLowerCase())) continue;
+    try {
+      if (await hapusCookie(cookie)) jumlah++;
+    } catch (e) {
+      gagalHapus++;
+      // Satu cookie gagal tidak menghentikan cookie/situs berikutnya.
+    }
+  }
+  try { jumlah += await hapusKunciPenyimpananSitus(situs); } catch (e) {}
+  try { jumlah += await hapusDataPenyimpananSitus(situs); } catch (e) {}
+  if (ketat && gagalHapus > 0) throw new Error("sebagian cookie gagal dihapus");
   return jumlah;
 }
 
@@ -862,10 +898,14 @@ async function bersihkanCookieTerpilih(sumber) {
 
   const pengaturan = await ambilPengaturanNama();
   let jumlah = 0;
+  let adaGagal = false;
   for (const { situs, mode } of daftar) {
-    jumlah += await hapusCookieSitus(situs, mode, pengaturan);
+    try { jumlah += await hapusCookieSitus(situs, mode, pengaturan, true); } catch (e) { adaGagal = true; }
   }
   await catatRiwayatBersih(sumber || "manual", jumlah);
+  // Pemicu otomatis memakai galat ini untuk mempertahankan penanda dan mencoba lagi;
+  // situs lain tetap sudah dibersihkan sebelum galat dilempar.
+  if (adaGagal && sumber !== "manual") throw new Error("sebagian situs gagal dibersihkan");
   return jumlah;
 }
 
@@ -896,7 +936,7 @@ async function keluarkanSemuaLogin() {
   const [daftar, pengaturan, ps] = await Promise.all([daftarSitusDarurat(), ambilPengaturanNama(), ambilPengaturanSitus()]);
   let jumlah = 0;
   for (const situs of daftar) {
-    jumlah += await hapusCookieSitus(situs, ps[situs] && ps[situs].semua ? "semua" : "sesi", pengaturan);
+    try { jumlah += await hapusCookieSitus(situs, ps[situs] && ps[situs].semua ? "semua" : "sesi", pengaturan); } catch (e) {}
   }
   await catatRiwayatBersih("darurat", jumlah);
   return { situs: daftar.length, cookie: jumlah };
@@ -907,8 +947,7 @@ async function keluarkanSemuaLogin() {
 // Daftar situs (teks domain utama) yang cookie login-nya dihapus saat tab-nya ditutup.
 async function ambilHapusSaatTabTutup() {
   const data = await chrome.storage.local.get("hapusSaatTabTutup");
-  const daftar = (data.hapusSaatTabTutup || []).filter((x) => typeof x === "string" && !terlaluUmum(x));
-  return daftar.filter((x, i) => daftar.indexOf(x) === i);
+  return rapikanSitusTersimpan(data.hapusSaatTabTutup);
 }
 
 // Alamat tab -> domain utama situsnya, atau null kalau bukan halaman web biasa.
@@ -922,14 +961,26 @@ function situsDariAlamat(alamat) {
   }
 }
 
-// Dipanggil setelah sebuah tab ditutup. Menghapus cookie login situs itu HANYA kalau:
-// situsnya ada di daftar, dan tidak ada lagi tab lain yang membuka situs yang sama.
-// "alamatTersisa" = alamat semua tab yang masih terbuka. Mengembalikan jumlah cookie dihapus.
+// Situs terlindungi yang cocok dengan alamat (subdomain terlindungi ikut, terpanjang menang).
+function situsTerlindungiDariAlamat(alamat, daftar) {
+  try {
+    const u = new URL(alamat);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = bersihkanDomain(u.hostname);
+    const cocok = daftarAman(daftar).filter((s) => cocokDomain(host, s));
+    cocok.sort((a, b) => b.length - a.length);
+    return cocok[0] || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function hapusSetelahTabTutup(situs, alamatTersisa) {
+  situs = bersihkanDomain(situs).replace(/^www\./, "");
   if (!situs) return 0;
   const daftar = await ambilHapusSaatTabTutup();
   if (!daftar.includes(situs)) return 0;
-  if (alamatTersisa.some((a) => situsDariAlamat(a) === situs)) return 0;
+  if (daftarAman(alamatTersisa).some((a) => situsTerlindungiDariAlamat(a, [situs]) === situs)) return 0;
   const ps = (await ambilPengaturanSitus())[situs];
   const jumlah = await hapusCookieSitus(situs, ps && ps.semua ? "semua" : "sesi", await ambilPengaturanNama());
   if (jumlah > 0) await catatRiwayatBersih("tab", jumlah);
@@ -949,7 +1000,7 @@ function waktuSingkat(waktu, sekarang) {
 // Waktu terakhir ekstensi melihat perubahan cookie (dicatat oleh background.js).
 async function ambilCookieTerakhirDilihat() {
   const data = await chrome.storage.local.get("cookieTerakhirDilihat");
-  return data.cookieTerakhirDilihat || 0;
+  return typeof data.cookieTerakhirDilihat === "number" && data.cookieTerakhirDilihat > 0 ? data.cookieTerakhirDilihat : 0;
 }
 
 function waktuRelatif(waktu, sekarang) {

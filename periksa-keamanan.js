@@ -65,8 +65,19 @@ if (manifest) {
   }
 
   const csp = (manifest.content_security_policy || {}).extension_pages || "";
-  if (/unsafe-eval|unsafe-inline|https?:|\*/.test(csp)) {
-    gagal.push("content_security_policy melonggarkan aturan (unsafe-eval/unsafe-inline/alamat luar): " + csp);
+  // Whitelist ketat: hanya direktif yang dikenal, dan setiap nilai hanya 'self' atau 'none'.
+  // Host-source tanpa skema (mis. img-src evil.example) ikut tertolak di sini.
+  const DIREKTIF_CSP_BOLEH = ["default-src", "script-src", "style-src", "img-src", "connect-src", "object-src", "base-uri", "form-action", "worker-src", "child-src", "frame-src", "font-src", "media-src", "manifest-src"];
+  const cspAsing = [];
+  for (const bagian of csp.split(";")) {
+    const kata = bagian.trim().split(/\s+/).filter(Boolean);
+    if (!kata.length) continue;
+    if (!DIREKTIF_CSP_BOLEH.includes(kata[0])) cspAsing.push(kata[0]);
+    for (const nilai of kata.slice(1)) if (nilai !== "'self'" && nilai !== "'none'") cspAsing.push(kata[0] + " " + nilai);
+    if (kata.length < 2) cspAsing.push(kata[0] + " (tanpa nilai)");
+  }
+  if (cspAsing.length) {
+    gagal.push("content_security_policy melonggarkan aturan (hanya direktif dikenal bernilai 'self'/'none' yang boleh): " + cspAsing.join(", "));
   } else {
     const wajibCsp = [
       ["default-src 'none'", /(?:^|;)\s*default-src\s+'none'(\s*;|\s*$)/],
@@ -170,26 +181,35 @@ const IZIN_LOCALSTORAGE_POPUP = /\blocalStorage\s*\.\s*(?:getItem\s*\(\s*(["'])t
 
 // Pola yang tidak boleh muncul di kode ekstensi: [pola, alasan].
 const POLA_JS = [
-  [/\bfetch\s*\(/, "fetch(): pemanggilan jaringan"],
+  [/\bfetch\b/, "fetch: pemanggilan jaringan (termasuk alias const f = fetch dan fetch?.())"],
   [/\bXMLHttpRequest\b/, "XMLHttpRequest: pemanggilan jaringan"],
   [/\bWebSocket\b/, "WebSocket: pemanggilan jaringan"],
   [/\bEventSource\b/, "EventSource: pemanggilan jaringan"],
   [/\bsendBeacon\b/, "sendBeacon: mengirim data keluar"],
-  [/\beval\s*\(/, "eval(): menjalankan teks sebagai kode"],
-  [/\bnew\s+Function\b/, "new Function: menjalankan teks sebagai kode"],
+  [/\beval\b/, "eval: menjalankan teks sebagai kode (termasuk alias dan (0, eval))"],
+  [/\bFunction\b/, "Function: menjalankan teks sebagai kode (new Function, Function(), maupun alias)"],
+  [/\bReflect\b/, "Reflect: akses properti dinamis bisa menyembunyikan pembacaan nilai cookie/API terlarang"],
+  [/\batob\b/, "atob: mendekode alamat/kode tersembunyi"],
+  [/\brequire\s*(?:\?\.)?\s*\(/, "require(): memuat modul/kode luar"],
+  [/\bchrome\s*\[/, "chrome[...]: akses API Chrome dinamis menyembunyikan API yang dipakai"],
+  [/\b(?:self|window|globalThis|top|parent)\s*\[\s*["'`]/, "akses global dinamis self/window[...]: menyembunyikan API terlarang"],
+  [/\blocation\s*=(?!=)|\.\s*href\s*=(?!=)/, "pengalihan location/href tidak diizinkan"],
+  [/\bsetAttributeNS\b/, "setAttributeNS: jalur sumber/tautan luar"],
   [/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\bdocument\.write\b/, "menulis HTML mentah (pakai textContent)"],
   [/\bchrome\.(debugger|webRequest|declarativeNetRequest|proxy|downloads|history|bookmarks|identity|nativeMessaging|privacy|sessions|topSites|pageCapture|tabCapture|desktopCapture)\b/, "API Chrome yang tidak dipakai proyek ini"],
-  [/\bcookies\.set\s*\(/, "chrome.cookies.set: menulis cookie"],
+  [/\bcookies\s*(?:\.|\?\.)\s*set\b/, "chrome.cookies.set: menulis cookie"],
+  [/\bchrome\s*\.\s*cookies\b(?!\s*(?:\.|\?\.)\s*(?:getAll|remove|onChanged)\b)/, "chrome.cookies selain getAll/remove/onChanged (termasuk alias const c = chrome.cookies)"],
   // browsingData hanya boleh dipakai persis seperti ini: hapus localStorage untuk alamat yang kamu simpan.
-  [/\bbrowsingData\.(?!remove\b)\w+/, "browsingData: hanya chrome.browsingData.remove yang boleh dipakai"],
-  [/\bbrowsingData\.remove\s*\((?!\s*\{\s*origins\s*:)/, "browsingData.remove tanpa batas alamat (origins): bisa menghapus data semua situs"],
+  [/\bbrowsingData\s*(?:\.|\?\.)\s*(?!remove\b)\w+/, "browsingData: hanya chrome.browsingData.remove yang boleh dipakai"],
+  [/\bchrome\s*\.\s*browsingData\b(?!\s*(?:\.|\?\.)\s*remove\b|\s*&&|\s*\|\||\s*\?|\s*[,);])/, "chrome.browsingData selain .remove (termasuk alias)"],
+  [/\bbrowsingData\s*(?:\.|\?\.)\s*remove\s*(?:\?\.)?\s*\((?!\s*\{\s*origins\s*:)/, "browsingData.remove tanpa batas alamat (origins): bisa menghapus data semua situs"],
   [/\b(history|downloads|passwords|formData|cache|cacheStorage|indexedDB|fileSystems|serviceWorkers|webSQL|appcache|pluginData)\s*:\s*true\b/, "jenis data browsingData yang tidak boleh dihapus (hanya localStorage)"],
   // chrome.scripting hanya boleh dipakai untuk executeScript dengan fungsi bawaan (bukan berkas/kode luar),
   // di dunia terisolasi, dan fungsi itu hanya boleh membaca NAMA kunci localStorage atau menghapus kunci.
-  [/\bchrome\.scripting\.(?!executeScript\b)\w+/, "chrome.scripting: hanya executeScript yang boleh dipakai"],
+  [/\bchrome\s*\.\s*scripting\s*(?:\.|\?\.)\s*(?!executeScript\b)\w+/, "chrome.scripting: hanya executeScript yang boleh dipakai"],
   [/\bfiles\s*:\s*\[/, "executeScript dengan berkas (files): hanya fungsi bawaan (func) yang boleh"],
   [/\bworld\s*:\s*["'`]MAIN["'`]/, "world MAIN: skrip tidak boleh berjalan di dunia halaman situs"],
-  [/\bchrome\.runtime\.(onMessage|onMessageExternal|onConnect|onConnectExternal|sendMessage|connect|sendNativeMessage)\b/, "pintu masuk atau pengiriman pesan antar-bagian"],
+  [/\bchrome\s*\.\s*runtime\s*(?:\.|\?\.)\s*(onMessage|onMessageExternal|onConnect|onConnectExternal|sendMessage|connect|sendNativeMessage)\b/, "pintu masuk atau pengiriman pesan antar-bagian"],
   [/\bnew\s+(?:Worker|SharedWorker)\b/, "Worker tambahan tidak diizinkan"],
 ];
 
@@ -200,7 +220,11 @@ const ALASAN_NILAI_COOKIE = "membaca NILAI cookie (proyek ini hanya boleh membac
 const POLA_NILAI_COOKIE = [
   /\.\s*value\b/,
   /\[\s*["'`]value["'`]\s*\]/,
-  /\{[^{}]*\bvalue\b[^{}]*\}(?:\s*\})*\s*(?:=(?!=)|\bof\b|\)\s*(?:=>|\{))/,
+  // Akses dinamis hasil penggabungan: cookie["val" + "ue"], cookie[`val${"ue"}`]
+  /\[\s*["'`]val["'`]\s*\+\s*["'`]ue["'`]\s*\]/,
+  /\[\s*`val\$\{\s*["'`]ue["'`]\s*\}`\s*\]/,
+  // Destructuring, termasuk kurawal bersarang: const { partitionKey: { topLevelSite } = {}, value } = cookie
+  /\{(?:[^{}]|\{[^{}]*\})*\bvalue\b(?:[^{}]|\{[^{}]*\})*\}\s*(?:=(?!=)|\bof\b|\)\s*(?:=>|\{))/,
 ];
 // Satu-satunya .value yang sah: kolom isian bernama `input` di popup.js (bukan cookie). Dibuang dulu
 // dari teks sebelum diperiksa; berkas dan nama lain tidak mendapat pengecualian.
@@ -227,7 +251,11 @@ function awalRegex(keluar, ambiguRegex) {
   return !!kata && KATA_SEBELUM_REGEX.includes(kata[0]);
 }
 
-// `keadaan` = { blok, templat } dibawa dari baris ke baris.
+// `keadaan` = { blok, tumpukan } dibawa dari baris ke baris. Tumpukan melacak konteks template
+// literal dan ekspresi ${...} yang bersarang: bingkai { templat: true } berarti teks template,
+// bingkai { templat: false, kurawal: n } berarti kode di dalam ${...}. Tanpa tumpukan ini,
+// template bersarang seperti `${`/*`}` bisa mengacaukan keadaan komentar dan menyembunyikan
+// kode sesudahnya dari pemeriksaan.
 function bersihkanBarisJs(baris, keadaan, ambiguRegex) {
   const n = baris.length;
   let keluar = "";
@@ -241,22 +269,30 @@ function bersihkanBarisJs(baris, keadaan, ambiguRegex) {
       i = akhir + 2;
       continue;
     }
-    if (keadaan.templat) {
-      while (i < n) {
-        const e = baris[i++];
+    const atas = keadaan.tumpukan[keadaan.tumpukan.length - 1];
+    if (atas && atas.templat) {
+      const e = baris[i];
+      if (e === "\\" && i + 1 < n) {
+        keluar += e + baris[i + 1];
+        i += 2;
+      } else if (e === "`") {
         keluar += e;
-        if (e === "\\" && i < n) keluar += baris[i++];
-        else if (e === "`") {
-          keadaan.templat = false;
-          break;
-        }
+        i++;
+        keadaan.tumpukan.pop();
+      } else if (e === "$" && baris[i + 1] === "{") {
+        keluar += "${";
+        i += 2;
+        keadaan.tumpukan.push({ templat: false, kurawal: 0 });
+      } else {
+        keluar += e;
+        i++;
       }
       continue;
     }
     const c = baris[i];
     const d = baris[i + 1];
     if (c === "/" && d === "/") {
-      if (keluar.trim() === "") return keluar; // baris komentar utuh
+      if (keluar.trim() === "" && keadaan.tumpukan.length === 0) return keluar; // baris komentar utuh
       return keluar + baris.slice(i); // komentar di ujung baris: teksnya tetap diperiksa, dan tidak dibaca lagi
     }
     if (c === "/" && d === "*") {
@@ -276,9 +312,22 @@ function bersihkanBarisJs(baris, keadaan, ambiguRegex) {
       continue;
     }
     if (c === "`") {
-      keadaan.templat = true;
+      keadaan.tumpukan.push({ templat: true });
       keluar += c;
       i++;
+      continue;
+    }
+    if (atas && !atas.templat && c === "{") {
+      atas.kurawal++;
+      keluar += c;
+      i++;
+      continue;
+    }
+    if (atas && !atas.templat && c === "}") {
+      keluar += c;
+      i++;
+      if (atas.kurawal === 0) keadaan.tumpukan.pop(); // kembali ke teks template
+      else atas.kurawal--;
       continue;
     }
     if (c === "/" && awalRegex(keluar, ambiguRegex)) {
@@ -330,7 +379,7 @@ function bersihkanBarisHtml(baris, keadaan) {
 function bersihkanBerkas(barisAsli, ext) {
   const bacaan = ext === ".js" ? [false, true] : [null];
   return bacaan.map((ambiguRegex) => {
-    const keadaan = { blok: false, templat: false };
+    const keadaan = { blok: false, tumpukan: [] };
     const baris = barisAsli.map((b) => (ext === ".js" ? bersihkanBarisJs(b, keadaan, ambiguRegex) : bersihkanBarisHtml(b, keadaan)));
     return { baris: baris, terbuka: keadaan.blok, ambiguRegex: ambiguRegex };
   });
@@ -340,6 +389,28 @@ function bersihkanBerkas(barisAsli, ext) {
 //   - tanpaString: kode dengan isi literal string & regex dikosongkan menjadi spasi (panjang & nomor baris tetap sama),
 //     sedangkan ekspresi ${...} di dalam template literal tetap utuh agar kode tersembunyi tetap diperiksa.
 //   - daftarString: daftar token literal string/template { kutip, nilai, mentah, mulai, akhir, baris, adaEkspresi }.
+// Mendekode satu escape di dalam literal string/template mulai dari posisi backslash,
+// supaya "https\x3a//..." dan "https://..." terbaca sama oleh pemeriksaan alamat.
+function dekodeEscape(teks, pos) {
+  const c = teks[pos + 1];
+  if (c === undefined) return { nilai: "\\", panjang: 1 };
+  if (c === "x" && /^[0-9a-fA-F]{2}$/.test(teks.slice(pos + 2, pos + 4))) {
+    return { nilai: String.fromCharCode(parseInt(teks.slice(pos + 2, pos + 4), 16)), panjang: 4 };
+  }
+  if (c === "u" && teks[pos + 2] === "{") {
+    const tutup = teks.indexOf("}", pos + 3);
+    if (tutup > 0 && /^[0-9a-fA-F]+$/.test(teks.slice(pos + 3, tutup))) {
+      const kode = parseInt(teks.slice(pos + 3, tutup), 16);
+      if (kode <= 0x10ffff) return { nilai: String.fromCodePoint(kode), panjang: tutup - pos + 1 };
+    }
+  }
+  if (c === "u" && /^[0-9a-fA-F]{4}$/.test(teks.slice(pos + 2, pos + 6))) {
+    return { nilai: String.fromCharCode(parseInt(teks.slice(pos + 2, pos + 6), 16)), panjang: 6 };
+  }
+  const peta = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0", "\n": "" };
+  return { nilai: c in peta ? peta[c] : c, panjang: 2 };
+}
+
 function analisisLiteralJs(utuh, ambiguRegex) {
   const n = utuh.length;
   let tanpaString = "";
@@ -366,14 +437,11 @@ function analisisLiteralJs(utuh, ambiguRegex) {
     while (i < n) {
       const e = utuh[i];
       if (e === "\\") {
-        tanpaString += " ";
-        i++;
-        if (i < n) {
-          tok.mentah += "\\" + utuh[i];
-          tok.nilai += utuh[i];
-          tanpaString += spasiAtauBaris(utuh[i]);
-          i++;
-        }
+        const esc = dekodeEscape(utuh, i);
+        tok.mentah += utuh.slice(i, i + esc.panjang);
+        tok.nilai += esc.nilai;
+        for (let k = 0; k < esc.panjang && i + k < n; k++) tanpaString += spasiAtauBaris(utuh[i + k]);
+        i += esc.panjang;
         continue;
       }
       if (e === "`") {
@@ -429,14 +497,11 @@ function analisisLiteralJs(utuh, ambiguRegex) {
       while (i < n) {
         const e = utuh[i];
         if (e === "\\") {
-          tanpaString += " ";
-          i++;
-          if (i < n) {
-            mentah += "\\" + utuh[i];
-            nilai += utuh[i];
-            tanpaString += spasiAtauBaris(utuh[i]);
-            i++;
-          }
+          const esc = dekodeEscape(utuh, i);
+          mentah += utuh.slice(i, i + esc.panjang);
+          nilai += esc.nilai;
+          for (let k = 0; k < esc.panjang && i + k < n; k++) tanpaString += spasiAtauBaris(utuh[i + k]);
+          i += esc.panjang;
           continue;
         }
         if (e === c) {
@@ -575,15 +640,16 @@ for (const penuh of berkas) {
   if (ext === ".css") {
     const isiCssAsli = fs.readFileSync(penuh, "utf8");
     const tanpaKomentarCss = isiCssAsli.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-    tanpaKomentarCss.split("\n").forEach((barisCss, idxCss) => {
-      const lokCss = rel + ":" + (idxCss + 1);
-      if (POLA_RUJUKAN_NODE_MODULES.test(barisCss)) {
-        gagal.push(lokCss + "  merujuk ke folder node_modules\n      " + barisCss.trim().slice(0, 110));
-      }
-      if (/@import\b/i.test(barisCss) || /url\s*\(\s*["']?(?:https?:|\/\/|data:)/i.test(barisCss)) {
-        gagal.push(lokCss + "  @import atau sumber luar di CSS\n      " + barisCss.trim().slice(0, 110));
-      }
-    });
+    // Diperiksa pada seluruh isi (bukan per baris) supaya url(\n"https://...") lintas baris tertangkap.
+    const laporCss = (idx, alasan) => {
+      const i = barisDariIndeks(tanpaKomentarCss, idx);
+      gagal.push(rel + ":" + (i + 1) + "  " + alasan + "\n      " + (tanpaKomentarCss.split("\n")[i] || "").trim().slice(0, 110));
+    };
+    let hitCss;
+    const reCssNode = /node_modules/gi;
+    while ((hitCss = reCssNode.exec(tanpaKomentarCss)) !== null) laporCss(hitCss.index, "merujuk ke folder node_modules");
+    const reCssLuar = /@import\b|url\s*\(\s*["']?\s*(?:https?:|\/\/|data:)/gi;
+    while ((hitCss = reCssLuar.exec(tanpaKomentarCss)) !== null) laporCss(hitCss.index, "@import atau sumber luar di CSS");
     continue;
   }
 
@@ -639,13 +705,39 @@ for (const penuh of berkas) {
     });
 
     if (ext !== ".js") {
-      // Tag HTML multi-baris yang merujuk ke node_modules atau sumber luar tetap harus tertangkap.
+      // Seluruh isi HTML sekaligus: tag/atribut yang dipecah lintas baris dan atribut tanpa
+      // tanda kutip tetap harus tertangkap (pemeriksaan per baris di atas tidak cukup).
       const utuhHtml = bacaanIni.baris.join("\n");
       let hitHtml;
-      const reNodeHtml = /(?:src|href)\s*=\s*["']([^"']*node_modules[^"']*)["']/gi;
+      const laporHtml = (idx, alasan) => {
+        const i = barisDariIndeks(utuhHtml, idx);
+        lapor(rel + ":" + (i + 1), alasan, i);
+      };
+      const reNodeHtml = /(?:src|href)\s*=\s*(?:["']([^"']*node_modules[^"']*)["']|([^\s>]*node_modules[^\s>]*))/gi;
       while ((hitHtml = reNodeHtml.exec(utuhHtml)) !== null) {
-        const i = barisDariIndeks(utuhHtml, hitHtml.index);
-        lapor(rel + ":" + (i + 1), "merujuk ke folder node_modules: " + hitHtml[1], i);
+        laporHtml(hitHtml.index, "merujuk ke folder node_modules: " + (hitHtml[1] || hitHtml[2]));
+      }
+      const reEventHtml = /<[^>]*?\son[a-z]+\s*=/gi;
+      while ((hitHtml = reEventHtml.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "atribut event inline (onclick dll.)");
+      const reSkripInline = /<script(?![^>]*?\ssrc\s*=)/gi;
+      while ((hitHtml = reSkripInline.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "<script> inline");
+      const reSumberLuar = /(?:src|href)\s*=\s*(?:["'](?:https?:)?\/\/|(?:https?:)?\/\/)/gi;
+      while ((hitHtml = reSumberLuar.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "sumber dari alamat luar");
+      const reTanpaKutip = /(?:src|href)\s*=\s*(?!["'])[^\s>]+/gi;
+      while ((hitHtml = reTanpaKutip.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "atribut src/href tanpa tanda kutip");
+      const reElemenHtml = /<(iframe|object|embed|form)\b/gi;
+      while ((hitHtml = reElemenHtml.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "elemen " + hitHtml[1] + " tidak diharapkan");
+      const reMetaHtml = /<meta[^>]*?http-equiv/gi;
+      while ((hitHtml = reMetaHtml.exec(utuhHtml)) !== null) laporHtml(hitHtml.index, "<meta http-equiv> tidak diizinkan");
+      const reSkripSrc = /<script[^>]*?\ssrc\s*=\s*(?:["']([^"']+)["']|([^\s>]+))/gi;
+      while ((hitHtml = reSkripSrc.exec(utuhHtml)) !== null) {
+        const sumber = hitHtml[1] || hitHtml[2];
+        const penuhSkrip = path.resolve(path.dirname(penuh), sumber);
+        if (/(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(sumber) || !penuhSkrip.startsWith(FOLDER + path.sep) || !fs.existsSync(penuhSkrip)) {
+          laporHtml(hitHtml.index, "skrip tidak valid atau tidak ditemukan: " + sumber);
+        } else if (path.extname(sumber).toLowerCase() !== ".js") {
+          laporHtml(hitHtml.index, "skrip di HTML harus berkas .js lokal: " + sumber);
+        }
       }
       return;
     }
@@ -715,8 +807,14 @@ for (const penuh of berkas) {
           laporIdx(hit.index, "localStorage di popup.js hanya boleh getItem/setItem \"tabAktif\" (nilainya tidak boleh dibaca)");
         }
       } else {
-        const reLsUmum = /(?<!Object\.keys\(\s*)\blocalStorage\b(?!\s*\.\s*removeItem\b|\s*:\s*true\b)/g;
-        while ((hit = reLsUmum.exec(tanpaString)) !== null) {
+        // Hanya bentuk persis Object.keys(localStorage) yang dibebaskan; membungkus
+        // localStorage.getItem(...) di dalam Object.keys(...) tetap tertangkap.
+        const saringUmum = tanpaString
+          .replace(/\bObject\s*\.\s*keys\s*\(\s*localStorage\s*\)/g, (x) => " ".repeat(x.length))
+          .replace(/\blocalStorage\s*\.\s*removeItem\b/g, (x) => " ".repeat(x.length))
+          .replace(/\blocalStorage\s*:\s*true\b/g, (x) => " ".repeat(x.length));
+        const reLsUmum = /\blocalStorage\b/g;
+        while ((hit = reLsUmum.exec(saringUmum)) !== null) {
           laporIdx(
             hit.index,
             "localStorage: hanya Object.keys(localStorage) dan localStorage.removeItem yang boleh dipakai (nilainya tidak boleh dibaca)"
@@ -755,9 +853,11 @@ for (const penuh of berkas) {
         const kurung = ambilIsiKurung(utuh, tanpaString, hit.index + hit[0].length - 1);
         if (kurung && /^\s*["'`](?:src|href|action|formaction|data|poster)["'`]/i.test(kurung.isi)) {
           laporIdx(hit.index, "setAttribute sumber/tautan luar tidak diizinkan");
+        } else if (kurung && !/^\s*["'`][\w-]+["'`]\s*,/.test(kurung.isi)) {
+          laporIdx(hit.index, "setAttribute dengan nama atribut dinamis/hasil penggabungan tidak diizinkan");
         }
       }
-      const reTabLain = /\b(?:chrome\s*\.\s*)?windows\s*\.\s*create\s*\(|\b(?:chrome\s*\.\s*)?tabs\s*\.\s*update\s*\(/g;
+      const reTabLain = /\b(?:chrome\s*\.\s*)?windows\s*(?:\.|\?\.)\s*create\s*(?:\?\.)?\s*\(|\b(?:chrome\s*\.\s*)?tabs\s*(?:\.|\?\.)\s*update\s*(?:\?\.)?\s*\(/g;
       while ((hit = reTabLain.exec(tanpaString)) !== null) {
         laporIdx(hit.index, "membuka atau mengarahkan tab/jendela dengan API yang tidak diizinkan");
       }
@@ -778,7 +878,7 @@ for (const penuh of berkas) {
           /^tautan\s*=\s*mirip\s*\?\s*null\s*:\s*halaman\[p\.situs\]$/.test(mutasiTautan[0]);
       }
 
-      const reTabsCreate = /\b(?:chrome\s*\.\s*)?tabs\s*\.\s*create\s*\(/g;
+      const reTabsCreate = /\b(?:chrome\s*\.\s*)?tabs\s*(?:\.|\?\.)\s*create\s*(?:\?\.)?\s*\(/g;
       while ((hit = reTabsCreate.exec(tanpaString)) !== null) {
         const posBuka = hit.index + hit[0].length - 1;
         const kurung = ambilIsiKurung(utuh, tanpaString, posBuka);
@@ -797,7 +897,7 @@ for (const penuh of berkas) {
         }
       }
 
-      const reWinOpen = /(?:\b(?:window|self|globalThis|top|parent)\s*\.\s*open|(?<![.\w$])open)\s*\(/g;
+      const reWinOpen = /(?:\b(?:window|self|globalThis|top|parent)\s*(?:\.|\?\.)\s*open|(?<![.\w$])open)\s*(?:\?\.)?\s*\(/g;
       while ((hit = reWinOpen.exec(tanpaString)) !== null) {
         const posBuka = hit.index + hit[0].length - 1;
         const kurung = ambilIsiKurung(utuh, tanpaString, posBuka);
@@ -846,6 +946,17 @@ for (const penuh of berkas) {
           }
         }
         if (ujung > sIdx) {
+          // Nama terlarang / jalur node_modules hasil penggabungan: self["local" + "Storage"],
+          // cookie["val" + "ue"], importScripts("node_" + "modules/x.js"), el["sr" + "c"] = ...
+          const NAMA_TERLARANG_GABUNG = ["localStorage", "sessionStorage", "value", "fetch", "eval", "Function", "innerHTML", "outerHTML", "src", "href"];
+          if (/(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(gabung)) {
+            lapor(rel + ":" + (daftarString[sIdx].baris + 1), "merujuk ke folder node_modules (hasil penggabungan string)", daftarString[sIdx].baris);
+          } else if (NAMA_TERLARANG_GABUNG.includes(gabung)) {
+            const sebelumGabung = tanpaString.slice(Math.max(0, daftarString[sIdx].mulai - 10), daftarString[sIdx].mulai);
+            if (/\[\s*$/.test(sebelumGabung)) {
+              lapor(rel + ":" + (daftarString[sIdx].baris + 1), "akses dinamis hasil penggabungan string: [\"" + gabung + "\"]", daftarString[sIdx].baris);
+            }
+          }
           let hasilRangkaian = gabung;
           if (jenisGabung === "array") {
             const ekorArr = utuh.slice(daftarString[ujung].akhir, daftarString[ujung].akhir + 40);
@@ -942,7 +1053,17 @@ for (const penuh of berkas) {
     // 5) Nilai cookie: seluruh isi berkas sekaligus (bukan per baris).
     {
       let utuhNilai = utuh;
-      if (IZIN_VALUE[rel]) utuhNilai = utuhNilai.replace(IZIN_VALUE[rel], (x) => " ".repeat(x.length));
+      // Pengecualian input.value hanya berlaku bila `input` benar-benar kolom isian popup:
+      // satu-satunya deklarasi adalah getElementById("inputSitus") dan tidak pernah diisi
+      // ulang / dipakai sebagai variabel perulangan (menamai cookie `input` tidak lolos).
+      const inputSah =
+        rel === "popup.js" &&
+        (tanpaString.match(/\b(?:const|let|var)\s+input\b/g) || []).length === 1 &&
+        /\bconst\s+input\s*=\s*document\.getElementById\(\s*["']inputSitus["']\s*\)/.test(utuh) &&
+        !/\bfor\s*\([^)]*\binput\b/.test(tanpaString) &&
+        !/(?<!\bconst\s+)(?<!\blet\s+)(?<!\bvar\s+)(?<![.\w$])input\s*=(?!=)/.test(tanpaString) &&
+        !/\binput\s*(?:\+\+|--)/.test(tanpaString);
+      if (IZIN_VALUE[rel] && inputSah) utuhNilai = utuhNilai.replace(IZIN_VALUE[rel], (x) => " ".repeat(x.length));
       for (const pola of POLA_NILAI_COOKIE) {
         const semua = new RegExp(pola.source, "g");
         let hit;

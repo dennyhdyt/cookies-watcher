@@ -99,20 +99,43 @@ function rapikanNamaSitus(teks) {
 }
 
 async function setBadge(jumlah) {
-  await chrome.action.setBadgeText({ text: jumlah ? String(jumlah) : "" });
+  try {
+    await chrome.action.setBadgeText({ text: jumlah ? (jumlah > 99 ? "99+" : String(jumlah)) : "" });
+  } catch (e) { /* badge hanya hiasan; jangan gagalkan aksi utama */ }
+}
+
+// Token generasi render: hasil render lama yang selesai belakangan dibuang,
+// supaya klik/ganti bahasa beruntun tidak menggandakan isi DOM.
+const generasiRender = {};
+function mulaiRender(nama) { return (generasiRender[nama] = (generasiRender[nama] || 0) + 1); }
+function renderTerbaru(nama, id) { return generasiRender[nama] === id; }
+
+// Daftar tepercaya dari storage bisa rusak; saring bentuknya di sisi popup.
+function rapikanTepercaya(daftar) {
+  if (!Array.isArray(daftar)) return [];
+  const hasil = [];
+  for (const t of daftar) {
+    if (!t || typeof t !== "object" || typeof t.id !== "string" || !t.id) continue;
+    if (hasil.some((x) => x.id === t.id)) continue;
+    hasil.push({ id: t.id, nama: typeof t.nama === "string" && t.nama ? t.nama : t.id });
+    if (hasil.length >= 100) break;
+  }
+  return hasil;
 }
 
 // ---------- Bagian 1: Peringatan ----------
 
 async function tampilkanPeringatan() {
+  const idRender = mulaiRender("peringatan");
   const wadah = document.getElementById("peringatan");
-  wadah.textContent = "";
 
   const [data, halaman] = await Promise.all([
     chrome.storage.local.get("peringatan"),
     ambilHalamanSitus(),
   ]);
-  const daftar = data.peringatan || [];
+  if (!renderTerbaru("peringatan", idRender)) return;
+  wadah.textContent = "";
+  const daftar = Array.isArray(data.peringatan) ? data.peringatan.filter((p) => p && typeof p === "object") : [];
   tampilkanJumlahTab(daftar.length);
 
   if (daftar.length === 0) {
@@ -155,8 +178,21 @@ async function tampilkanPeringatan() {
           p.alasan + " (" + waktu + ")",
           tr("p.hapusDom"),
           async () => {
-            if (!confirm(tr("p.konfDom", { s: p.situs }))) return;
-            await hapusSemuaCookieDomain(p.domain);
+            // Peringatan dideduplikasi per domain utama, jadi hapus di domain utama
+            // supaya cookie subdomain saudara ikut terhapus.
+            const utama = domainUtama(p.domain || p.situs);
+            const target = utama && !terlaluUmum(utama) ? utama : p.domain;
+            if (!confirm(tr("p.konfDom", { s: target }))) return;
+            let jumlah = 0;
+            try {
+              jumlah = await hapusSemuaCookieDomain(target);
+            } catch (e) {
+              jumlah = 0;
+            }
+            if (jumlah === 0) {
+              alert(tr("p.gagalHapusDom"));
+              return; // peringatan dipertahankan kalau penghapusan gagal
+            }
             await buangPeringatan(p);
           },
           true
@@ -216,7 +252,7 @@ async function buangPeringatan(p) {
   const sisa = await navigator.locks.request("peringatan", async () => {
     const data = await chrome.storage.local.get("peringatan");
     const partisi = (x) => (x.partitionKey && x.partitionKey.topLevelSite) || "";
-    const sisaDaftar = (data.peringatan || []).filter((x) => {
+    const sisaDaftar = (Array.isArray(data.peringatan) ? data.peringatan : []).filter((x) => x && typeof x === "object").filter((x) => {
       if (p.jenis === "ekstensi") {
         return !(x.jenis === "ekstensi" && x.waktu === p.waktu && x.idEkstensi === p.idEkstensi);
       }
@@ -233,8 +269,8 @@ async function buangPeringatan(p) {
 async function buangPeringatanEkstensi(idEkstensi) {
   const sisa = await navigator.locks.request("peringatan", async () => {
     const data = await chrome.storage.local.get("peringatan");
-    const sisaDaftar = (data.peringatan || []).filter(
-      (x) => !(x.jenis === "ekstensi" && x.idEkstensi === idEkstensi)
+    const sisaDaftar = (Array.isArray(data.peringatan) ? data.peringatan : []).filter(
+      (x) => !(x && x.jenis === "ekstensi" && x.idEkstensi === idEkstensi)
     );
     await chrome.storage.local.set({ peringatan: sisaDaftar });
     return sisaDaftar;
@@ -269,6 +305,7 @@ function periksaRisiko(cookie, namaSesi) {
 }
 
 document.getElementById("tombolPindai").addEventListener("click", async () => {
+  const idRender = mulaiRender("pindai");
   const wadah = document.getElementById("hasilPindai");
   wadah.textContent = tr("s.memindai");
 
@@ -278,6 +315,7 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
     ambilPengaturanNama(),
     ambilCookie({}),
   ]);
+  if (!renderTerbaru("pindai", idRender)) return;
   wadah.textContent = "";
 
   const cacheMirip = new Map(); // domain -> hasil periksaDomainMirip
@@ -405,23 +443,27 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
 // ---------- Bagian 3: Ekstensi berizin cookies ----------
 
 async function tambahEkstensiTepercaya(info) {
-  const daftar = await ambilEkstensiTepercaya();
-  if (!daftar.some((t) => t.id === info.id)) {
-    daftar.push({ id: info.id, nama: info.name });
-    await chrome.storage.local.set({ ekstensiTepercaya: daftar });
-  }
+  await navigator.locks.request("ekstensiTepercaya", async () => {
+    const daftar = rapikanTepercaya(await ambilEkstensiTepercaya());
+    if (!daftar.some((t) => t.id === info.id)) {
+      daftar.push({ id: info.id, nama: info.name });
+      await chrome.storage.local.set({ ekstensiTepercaya: daftar });
+    }
+  });
 }
 
 // Pemeriksaan ekstensi butuh izin opsional "management". Izin itu baru diminta saat
 // kamu menekan tombolnya, dan bisa dicabut lagi kapan saja.
 async function tampilkanEkstensi() {
+  const idRender = mulaiRender("ekstensi");
   const wadah = document.getElementById("daftarEkstensi");
   const izin = document.getElementById("izinEkstensi");
-  wadah.textContent = "";
-  izin.textContent = "";
-  document.getElementById("daftarEkstensiTepercaya").textContent = "";
 
   if (!(await adaIzinManajemen())) {
+    if (!renderTerbaru("ekstensi", idRender)) return;
+    wadah.textContent = "";
+    izin.textContent = "";
+    document.getElementById("daftarEkstensiTepercaya").textContent = "";
     const pesanIzin = document.createElement("div");
     pesanIzin.className = "info";
     izin.append(
@@ -444,15 +486,18 @@ async function tampilkanEkstensi() {
     return;
   }
 
+  if (!renderTerbaru("ekstensi", idRender)) return;
   wadah.textContent = tr("x.memeriksa");
+  izin.textContent = "";
 
   let hasil;
   try {
     hasil = await ambilEkstensiBerisiko();
   } catch (e) {
-    wadah.textContent = tr("x.gagalBaca");
+    if (renderTerbaru("ekstensi", idRender)) wadah.textContent = tr("x.gagalBaca");
     return;
   }
+  if (!renderTerbaru("ekstensi", idRender)) return;
   wadah.textContent = "";
 
   if (hasil.length === 0) {
@@ -503,6 +548,7 @@ async function tampilkanEkstensi() {
   }
 
   await tampilkanEkstensiTepercaya();
+  if (!renderTerbaru("ekstensi", idRender)) return;
 
   izin.append(
     buatTombol(tr("x.matikan"), "kecil", async () => {
@@ -517,10 +563,12 @@ async function tampilkanEkstensi() {
 }
 
 async function tampilkanEkstensiTepercaya() {
+  const idRender = mulaiRender("tepercaya");
   const wadah = document.getElementById("daftarEkstensiTepercaya");
-  wadah.textContent = "";
 
-  const daftar = await ambilEkstensiTepercaya();
+  const daftar = rapikanTepercaya(await ambilEkstensiTepercaya());
+  if (!renderTerbaru("tepercaya", idRender)) return;
+  wadah.textContent = "";
   if (daftar.length === 0) return;
 
   const judul = document.createElement("div");
@@ -532,8 +580,10 @@ async function tampilkanEkstensiTepercaya() {
     wadah.append(
       buatChip(t.nama, null, [
         buatTombol(tr("x.keluarkan"), "", async () => {
-          const sisa = (await ambilEkstensiTepercaya()).filter((x) => x.id !== t.id);
-          await chrome.storage.local.set({ ekstensiTepercaya: sisa });
+          await navigator.locks.request("ekstensiTepercaya", async () => {
+            const sisa = rapikanTepercaya(await ambilEkstensiTepercaya()).filter((x) => x.id !== t.id);
+            await chrome.storage.local.set({ ekstensiTepercaya: sisa });
+          });
           tampilkanEkstensi();
         }),
       ])
@@ -549,16 +599,18 @@ async function tambahKeDaftarPutih(situs) {
   const bersih = bersihkanDomain(String(situs || "").trim().toLowerCase());
   if (!entriDaftarPutihValid(bersih)) return false;
 
-  const daftar = await ambilDaftarPutih();
-  if (!daftar.includes(bersih)) {
-    daftar.push(bersih);
-    await chrome.storage.local.set({ daftarPutih: daftar });
-  }
+  await navigator.locks.request("daftarPutih", async () => {
+    const daftar = await ambilDaftarPutih();
+    if (!daftar.includes(bersih)) {
+      daftar.push(bersih);
+      await chrome.storage.local.set({ daftarPutih: daftar });
+    }
+  });
 
   const sisa = await navigator.locks.request("peringatan", async () => {
     const data = await chrome.storage.local.get("peringatan");
-    const sisaDaftar = (data.peringatan || []).filter(
-      (p) => p.jenis === "ekstensi" || !p.domain || !cocokDomain(p.domain, bersih)
+    const sisaDaftar = (Array.isArray(data.peringatan) ? data.peringatan : []).filter(
+      (p) => p && (p.jenis === "ekstensi" || !p.domain || !cocokDomain(p.domain, bersih))
     );
     await chrome.storage.local.set({ peringatan: sisaDaftar });
     return sisaDaftar;
@@ -571,10 +623,12 @@ async function tambahKeDaftarPutih(situs) {
 }
 
 async function tampilkanDaftarPutih() {
+  const idRender = mulaiRender("daftarPutih");
   const wadah = document.getElementById("daftarPutih");
-  wadah.textContent = "";
 
   const daftar = await ambilDaftarPutih();
+  if (!renderTerbaru("daftarPutih", idRender)) return;
+  wadah.textContent = "";
   if (daftar.length === 0) {
     wadah.append(buatKosong(tr("w.kosong")));
     return;
@@ -584,8 +638,10 @@ async function tampilkanDaftarPutih() {
     wadah.append(
       buatChip(situs, null, [
         buatTombol(tr("w.keluarkan"), "", async () => {
-          const sisa = (await ambilDaftarPutih()).filter((s) => s !== situs);
-          await chrome.storage.local.set({ daftarPutih: sisa });
+          await navigator.locks.request("daftarPutih", async () => {
+            const sisa = (await ambilDaftarPutih()).filter((s) => s !== situs);
+            await chrome.storage.local.set({ daftarPutih: sisa });
+          });
           tampilkanDaftarPutih();
         }),
       ])
@@ -645,13 +701,18 @@ function pilihTab(tab) {
     document.getElementById(t.dataset.panel).hidden = !aktif;
   }
   try { localStorage.setItem("tabAktif", tab.id); } catch (e) { /* boleh gagal */ }
+  if (tab && tab.id === "tab-peringatan") tampilkanStatus();
 }
 
 tombolTab.forEach((t, i) => {
   t.addEventListener("click", () => pilihTab(t));
   t.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const baru = tombolTab[(i + (e.key === "ArrowRight" ? 1 : tombolTab.length - 1)) % tombolTab.length];
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const baru =
+      e.key === "Home" ? tombolTab[0]
+      : e.key === "End" ? tombolTab[tombolTab.length - 1]
+      : tombolTab[(i + (e.key === "ArrowRight" ? 1 : tombolTab.length - 1)) % tombolTab.length];
     pilihTab(baru);
     baru.focus();
   });
@@ -760,16 +821,24 @@ function buatPil(teks, aktif, aksi) {
 
 // Isi panel pilihan: daftar NAMA cookie situs (isinya tidak pernah dibaca) dan kapan dihapus.
 async function bangunPanelPilih(panel, tab, ada, pesan) {
-  panel.textContent = "";
+  const idRender = mulaiRender("panelPilih");
   const [pengaturan, cookies] = await Promise.all([
     ambilPengaturanNama(),
     ambilCookie({ domain: tab.situs }),
   ]);
+  if (!renderTerbaru("panelPilih", idRender)) return;
+  panel.textContent = "";
   const tampil = new Map();
   for (const c of cookies) {
     if (!cocokDomain(c.domain, tab.situs)) continue;
     const kunci = c.name.toLowerCase();
     if (!tampil.has(kunci)) tampil.set(kunci, c.name);
+  }
+  // Nama kustom tersimpan tetap ditampilkan walau cookie-nya sedang tidak ada
+  // (mis. sedang logout), supaya menyimpan ulang tidak menghapusnya.
+  for (const nama of ada ? ada.nama : []) {
+    const kunci = String(nama).toLowerCase();
+    if (!tampil.has(kunci)) tampil.set(kunci, nama);
   }
   const urutan = { dikenal: 0, mirip: 1, lain: 2, pelacak: 3 };
   const daftar = Array.from(tampil.keys())
@@ -820,6 +889,7 @@ async function bangunPanelPilih(panel, tab, ada, pesan) {
     wadahKunci.textContent = "";
     kotakKunci.length = 0;
     const terbaca = await bacaNamaKunciTab(tab.id);
+    if (!renderTerbaru("panelPilih", idRender)) return;
     const tersimpan = ada ? ada.kunci : [];
     const gabung = (terbaca || []).concat(tersimpan.filter((k) => !(terbaca || []).includes(k)));
     const urutKunci = { mirip: 0, lain: 1, pelacak: 2 };
@@ -865,7 +935,7 @@ async function bangunPanelPilih(panel, tab, ada, pesan) {
   const cbTab = buatCentang(tr("pilih.tab"), ada ? ada.tabTutup : true);
   const cbBuka = buatCentang(tr("pilih.buka"), ada ? ada.browserDibuka : true);
   const cbSemua = buatCentang(tr("pilih.semua"), ada ? ada.semua : false);
-  const cbData = buatCentang(tr("pilih.data", { o: tab.origin }), ada ? ada.origins.length > 0 : !adaLogin);
+  const cbData = buatCentang(tr("pilih.data", { o: tab.origin }), ada ? ada.origins.includes(tab.origin) : !adaLogin);
   panel.append(kapan, cbTab.label, cbBuka.label, cbSemua.label, cbData.label);
 
   const aksi = document.createElement("div");
@@ -879,27 +949,37 @@ async function bangunPanelPilih(panel, tab, ada, pesan) {
       pesan.textContent = tr("pilih.kosongPilihan");
       return;
     }
-    // Satu permintaan izin untuk semua yang dibutuhkan (harus langsung dari klik).
-    const butuh = [];
-    if (cbData.kotak.checked && !chrome.browsingData) butuh.push("browsingData");
-    if (kunci.length > 0 && !chrome.scripting) butuh.push("scripting");
-    let boleh = true;
-    if (butuh.length > 0) {
+    // Izin diminta satu per satu supaya penolakan satu izin tidak
+    // membatalkan izin lain yang sudah diberikan.
+    const mintaIzin = async (izin, tersedia) => {
+      if (tersedia) return true;
       try {
-        boleh = await chrome.permissions.request({ permissions: butuh });
+        return await chrome.permissions.request({ permissions: [izin] });
       } catch (e) {
-        boleh = false;
+        return false;
       }
-    }
-    let origins = [];
+    };
     let catatan = "";
-    if (cbData.kotak.checked && boleh) origins = (ada ? ada.origins : []).concat(tab.origin);
-    if (!boleh) catatan = " " + tr("pilih.izinDitolak");
+    // Origin subdomain lain dipertahankan; hanya origin tab ini yang diubah.
+    let origins = (ada ? ada.origins : []).filter((o) => o !== tab.origin);
+    if (cbData.kotak.checked) {
+      if (await mintaIzin("browsingData", !!chrome.browsingData)) origins.push(tab.origin);
+      else catatan += " " + tr("pilih.izinDataDitolak");
+    }
+    let kunciFinal = kunci;
+    if (kunci.length > 0 && !(await mintaIzin("scripting", !!chrome.scripting))) {
+      kunciFinal = [];
+      catatan += " " + tr("pilih.izinKunciDitolak");
+    }
+    if (nama.length === 0 && kunciFinal.length === 0 && !semua && origins.length === 0) {
+      pesan.textContent = tr("pilih.kosongPilihan") + catatan;
+      return; // jangan tandai "Dilindungi" kalau tidak ada yang benar-benar disimpan
+    }
     await simpanPerlindunganSitus(tab.situs, {
       nama: nama,
       semua: semua,
       origins: origins,
-      kunci: kunci,
+      kunci: kunciFinal,
       tabTutup: cbTab.kotak.checked,
       browserDibuka: cbBuka.kotak.checked,
     });
@@ -929,6 +1009,7 @@ async function tampilkanKartuTab(kotak, tab, terlindungi) {
   kepala.className = "kartu-kepala";
   const huruf = document.createElement("div");
   huruf.className = "huruf";
+  huruf.setAttribute("aria-hidden", "true");
   huruf.textContent = tab.situs.charAt(0).toUpperCase();
   const nama = document.createElement("div");
   nama.className = "kartu-nama";
@@ -1021,6 +1102,7 @@ function tampilkanDaftarLindungi(wadah, daftar) {
 
 // ulangPanel: dipakai saat bahasa diganti, supaya panel Lindungi yang terbuka ikut digambar ulang.
 async function tampilkanBersih(ulangPanel) {
+  const idRender = mulaiRender("bersih");
   const [daftarOto, daftarTab, terdeteksi, tab, terlindungi] = await Promise.all([
     ambilHapusSaatBuka(),
     ambilHapusSaatTabTutup(),
@@ -1028,6 +1110,7 @@ async function tampilkanBersih(ulangPanel) {
     ambilTabAktif(),
     ambilSitusTerlindungi(),
   ]);
+  if (!renderTerbaru("bersih", idRender)) return;
   const otomatis = new Set(daftarOto.map((x) => x.situs));
   const tabTutup = new Set(daftarTab);
 
@@ -1047,7 +1130,7 @@ async function tampilkanBersih(ulangPanel) {
   const wadahDeteksi = document.getElementById("daftarDeteksi");
   wadahDeteksi.textContent = "";
   const lain = terdeteksi.filter((x) => x.situs !== lewati);
-  if (terdeteksi.length === 0) wadahDeteksi.append(buatKosong(tr("bersih.deteksiKosong")));
+  if (lain.length === 0) wadahDeteksi.append(buatKosong(tr("bersih.deteksiKosong")));
   for (const { situs, jumlah } of lain) {
     wadahDeteksi.append(barisSitusLogin(situs, jumlah, otomatis.has(situs), tabTutup.has(situs)));
   }
@@ -1056,6 +1139,7 @@ async function tampilkanBersih(ulangPanel) {
   tampilkanDaftarLindungi(document.getElementById("daftarLindungi"), terlindungi);
 
   const hasil = await ambilHasilBersih();
+  if (!renderTerbaru("bersih", idRender)) return;
   document.getElementById("statusBersih").textContent = hasil
     ? tr("bersih.status", { w: formatWaktu(hasil.waktu), n: hasil.jumlah })
     : tr("bersih.belum");
@@ -1065,6 +1149,7 @@ async function tampilkanBersih(ulangPanel) {
   const kotakRiwayat = document.getElementById("riwayatBersih");
   kotakRiwayat.textContent = "";
   const riwayat = await ambilRiwayatBersih();
+  if (!renderTerbaru("bersih", idRender)) return;
   if (riwayat.length === 0) {
     kotakRiwayat.textContent = tr("bersih.riwayatKosong");
   } else {
@@ -1078,6 +1163,7 @@ async function tampilkanBersih(ulangPanel) {
       kotakRiwayat.append(baris);
     }
   }
+  tampilkanStatus();
 }
 
 document.getElementById("tombolBersihkanSekarang").addEventListener("click", async () => {
@@ -1113,6 +1199,7 @@ function barisStatus(keadaan, teks) {
   baris.className = "status-baris " + tingkat;
   const tanda = document.createElement("span");
   tanda.className = "tanda";
+  tanda.setAttribute("aria-hidden", "true");
   tanda.textContent = ikon;
   const isi = document.createElement("span");
   isi.textContent = teks;
@@ -1121,16 +1208,20 @@ function barisStatus(keadaan, teks) {
 }
 
 async function tampilkanStatus() {
+  const idRender = mulaiRender("status");
   const wadah = document.getElementById("barisStatus");
   const kartu = wadah.closest ? wadah.closest("section.status") : wadah.parentElement;
   const sekarang = Date.now();
 
-  const [dilihat, terdeteksi, daftarOto, izinNotif] = await Promise.all([
+  const [dilihat, terdeteksi, daftarOto, daftarTabTutup, izinNotif] = await Promise.all([
     ambilCookieTerakhirDilihat(),
     cariSitusCookieLogin(),
     ambilHapusSaatBuka(),
+    ambilHapusSaatTabTutup(),
     chrome.notifications.getPermissionLevel().catch(() => "granted"),
   ]);
+  if (!renderTerbaru("status", idRender)) return;
+  const jumlahOto = new Set(daftarOto.map((x) => x.situs).concat(daftarTabTutup)).size;
 
   const adaData = dilihat > 0;
   if (kartu) {
@@ -1153,8 +1244,8 @@ async function tampilkanStatus() {
     )
   );
   wadah.append(
-    daftarOto.length > 0
-      ? barisStatus("ok", tr("status.oto", { k: daftarOto.length }))
+    jumlahOto > 0
+      ? barisStatus("ok", tr("status.oto", { k: jumlahOto }))
       : barisStatus("belum", tr("status.otoMati"))
   );
 

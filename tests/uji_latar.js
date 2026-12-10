@@ -496,6 +496,73 @@ const tunggu = () => new Promise((r) => setImmediate(r));
       [kartuStatus.className, wadahStatus.children[4].className]);
   }
 
+
+  // 11) Regresi review gabungan: SW bangun, storage rusak, dedup, subdomain, pendingUrl
+  {
+    // SW bangun karena tab ditutup: sinkronTab (antre duluan) tidak boleh membuang entri tab tertutup.
+    const env = buatLingkungan({
+      local: { hapusSaatTabTutup: ['bank.com', 'app.mail.com'] },
+      session: { petaTab: { '10': ['bank.com'], '11': ['app.mail.com'] } },
+      cookies: [
+        { domain: '.bank.com', name: 'sessionid', path: '/', secure: true, storeId: '0' },
+        { domain: 'app.mail.com', name: 'sessionid', path: '/', secure: true, storeId: '0' },
+        { domain: '.mail.com', name: 'sessionid', path: '/', secure: true, storeId: '0' },
+      ],
+      tabs: [],
+    });
+    await tunggu();
+    await env.ctx.sinkronTab();
+    cek('sinkronTab mempertahankan entri tab tertutup untuk saatTabDitutup',
+      JSON.stringify(env.sessionData.petaTab['10']) === '["bank.com"]', env.sessionData.petaTab);
+    await env.ctx.saatTabDitutup(10);
+    cek('hapus tab-tutup bekerja setelah SW bangun (sinkron duluan)',
+      !env.cookies().some((c) => c.domain.includes('bank.com')), env.cookies());
+    await env.ctx.saatTabDitutup(11);
+    cek('subdomain terlindungi app.mail.com dibersihkan termasuk cookie induk sesi',
+      env.cookies().length === 0, env.cookies());
+  }
+  {
+    const env = buatLingkungan({
+      local: {
+        peringatan: 'rusak', hapusSaatBuka: [{ situs: 'GitHub.io' }, { situs: 'WWW.Bank.COM' }, 'bank.com', 5, null],
+        hapusSaatTabTutup: 'rusak', riwayatBersih: { x: 1 },
+      },
+      tabs: [{ id: 1, url: 'chrome://newtab/', pendingUrl: 'https://facebook.com/' }],
+    });
+    await tunggu();
+    cek('hapusSaatBuka dinormalisasi, terlalu umum/rusak dibuang, dedup',
+      JSON.stringify(await env.ctx.ambilHapusSaatBuka()) === '[{"situs":"bank.com","mode":"sesi"}]',
+      await env.ctx.ambilHapusSaatBuka());
+    cek('hapusSaatTabTutup non-array -> kosong, riwayat non-array -> kosong',
+      (await env.ctx.ambilHapusSaatTabTutup()).length === 0 && (await env.ctx.ambilRiwayatBersih()).length === 0);
+    cek('adaTabTerbuka membaca pendingUrl', await env.ctx.adaTabTerbuka('facebook.com', '0'));
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cookie: { domain: 'faceb00k.com', name: 'x', path: '/', secure: true, storeId: '0' } });
+    cek('peringatan non-array tidak mematikan pemantauan',
+      Array.isArray(env.localData.peringatan) && env.localData.peringatan.length === 1, env.localData.peringatan);
+  }
+  {
+    const env = buatLingkungan({ local: { peringatan: [
+      { jenis: 'sesi', situs: 'facebook.com', nama: 'sid', waktu: Date.now() + 3600000 },
+      { jenis: 'domain-mirip', domain: 'a.facebook.evil.com', ditiru: 'facebook.com', waktu: Date.now() },
+    ] } });
+    await tunggu();
+    const namaPanjang = 'sid' + 'x'.repeat(300);
+    await env.ctx.simpanPeringatan({ domain: '.facebook.com', name: namaPanjang, path: '/' + 'p'.repeat(300), secure: true, storeId: '0' }, 'facebook.com');
+    cek('waktu masa depan tidak menelan peringatan sesi baru; nama/path tidak dipangkas',
+      env.localData.peringatan[0].nama === namaPanjang && env.localData.peringatan[0].path.length === 301,
+      env.localData.peringatan[0]);
+    await env.ctx.simpanPeringatanDomain(
+      { domain: 'b.facebook.evil.com', name: 'sid', path: '/', secure: true, storeId: '0',
+        partitionKey: { topLevelSite: 'https://berita.com', hasCrossSiteAncestor: true } },
+      { ditiru: 'facebook.com', alasan: 'uji' });
+    cek('domain-mirip subdomain lain tidak tertelan dedup dan menyimpan partitionKey',
+      env.localData.peringatan[0].domain === 'b.facebook.evil.com' &&
+      env.localData.peringatan[0].partitionKey.topLevelSite === 'https://berita.com',
+      env.localData.peringatan[0]);
+    cek('rapikanPartitionKey menolak topLevelSite kosong',
+      env.ctx.rapikanPartitionKey({ topLevelSite: '' }) === null);
+  }
+
   console.log(gagal === 0 ? 'UJI_LATAR_OK (' + total + ' pemeriksaan)' : 'UJI_LATAR_ADA_MASALAH ' + gagal + '/' + total);
   if (gagal !== 0) process.exitCode = 1;
 })().catch((e) => {

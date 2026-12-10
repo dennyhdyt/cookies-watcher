@@ -14,7 +14,7 @@ muatBahasa();
 async function perbaruiLencana() {
   try {
     const data = await chrome.storage.local.get("peringatan");
-    const jumlah = (data.peringatan || []).length;
+    const jumlah = (Array.isArray(data.peringatan) ? data.peringatan.filter((x) => x && typeof x === "object") : []).length;
     await chrome.action.setBadgeText({ text: jumlah === 0 ? "" : jumlah > 99 ? "99+" : String(jumlah) });
     await chrome.action.setBadgeBackgroundColor({ color: "#d93025" });
   } catch (e) {
@@ -48,21 +48,18 @@ const cadanganNotifJam = Object.create(null);
 function ambilJatahNotif(peta, jenis, sekarang) {
   const kunci = typeof jenis === "string" && jenis ? jenis : "umum";
   const lama = Object.prototype.hasOwnProperty.call(peta, kunci) ? peta[kunci] : null;
-  let catatan = lama;
-  if (
-    !catatan ||
-    typeof catatan !== "object" ||
-    typeof catatan.mulai !== "number" ||
-    typeof catatan.jumlah !== "number" ||
-    sekarang - catatan.mulai > 3600000
-  ) {
-    catatan = { mulai: sekarang, jumlah: 0 };
+  let waktu = [];
+  if (lama && Array.isArray(lama.waktu)) waktu = lama.waktu.filter((t) => typeof t === "number");
+  else if (lama && typeof lama.mulai === "number" && typeof lama.jumlah === "number") {
+    waktu = Array.from({ length: Math.min(lama.jumlah, BATAS_NOTIFIKASI_PER_JAM) }, () => lama.mulai);
   }
-  if (catatan.jumlah >= BATAS_NOTIFIKASI_PER_JAM) {
-    peta[kunci] = catatan;
+  waktu = waktu.filter((t) => t <= sekarang && sekarang - t < 3600000);
+  if (waktu.length >= BATAS_NOTIFIKASI_PER_JAM) {
+    peta[kunci] = { waktu: waktu };
     return false;
   }
-  peta[kunci] = { mulai: catatan.mulai, jumlah: catatan.jumlah + 1 };
+  waktu.push(sekarang);
+  peta[kunci] = { waktu: waktu };
   return true;
 }
 
@@ -82,9 +79,7 @@ function bolehNotifikasi(jenis) {
       const boleh = ambilJatahNotif(peta, kunci, sekarang);
       const simpan = {};
       for (const k of Object.keys(peta)) {
-        if (peta[k] && typeof peta[k] === "object" && typeof peta[k].mulai === "number" && typeof peta[k].jumlah === "number") {
-          simpan[k] = peta[k];
-        }
+        if (peta[k] && Array.isArray(peta[k].waktu)) simpan[k] = peta[k];
       }
       await chrome.storage.session.set({ notifJam: simpan });
       cadanganNotifJam[kunci] = peta[kunci];
@@ -99,14 +94,29 @@ function bolehNotifikasi(jenis) {
 async function kirimNotifikasi(judul, pesan, jenis) {
   if (!(await bolehNotifikasi(jenis))) return;
   try {
-    chrome.notifications.create({
+    await chrome.notifications.create({
       type: "basic",
       iconUrl: "icon128.png",
       title: judul,
       message: pesan,
     });
   } catch (e) {
-    // Abaikan kalau notifikasi gagal dibuat; peringatan tetap tercatat di popup.
+    // Gagal kirim tidak mengonsumsi jatah: kembalikan satu slot terakhir jenis ini.
+    try {
+      await navigator.locks.request("notifikasi", async () => {
+        const kunci = typeof jenis === "string" && jenis ? jenis : "umum";
+        const potong = (catatan) => {
+          if (catatan && Array.isArray(catatan.waktu) && catatan.waktu.length) catatan.waktu.pop();
+        };
+        potong(cadanganNotifJam[kunci]);
+        if (chrome.storage.session) {
+          const data = await chrome.storage.session.get("notifJam");
+          const peta = data && data.notifJam && typeof data.notifJam === "object" ? data.notifJam : {};
+          potong(peta[kunci]);
+          await chrome.storage.session.set({ notifJam: peta });
+        }
+      });
+    } catch (e2) {}
   }
 }
 
@@ -159,15 +169,19 @@ async function dalamDaftarPutih(domain) {
 }
 
 // Cek apakah ada tab yang sedang membuka situs tersebut.
-async function adaTabTerbuka(situs) {
+async function adaTabTerbuka(situs, storeId) {
   const semuaTab = await chrome.tabs.query({});
   return semuaTab.some((tab) => {
-    try {
-      const host = new URL(tab.url).hostname;
-      return host === situs || host.endsWith("." + situs);
-    } catch (e) {
-      return false; // tab tanpa alamat biasa (misal halaman kosong)
-    }
+    if (storeId === "0" && tab.incognito) return false;
+    if (storeId === "1" && tab.incognito === false) return false;
+    if (tab.cookieStoreId && storeId && String(tab.cookieStoreId) !== String(storeId)) return false;
+    return [tab.url, tab.pendingUrl].some((alamat) => {
+      try {
+        return cocokDomain(new URL(alamat).hostname, situs);
+      } catch (e) {
+        return false;
+      }
+    });
   });
 }
 
@@ -188,8 +202,8 @@ function situsPartisi(p) {
 // Merapikan partitionKey bawaan Chrome ({ topLevelSite, hasCrossSiteAncestor }) sebelum disimpan.
 // Mengembalikan null kalau cookie tidak dipartisi, supaya tidak ada field kosong di peringatan.
 function rapikanPartitionKey(kunci) {
-  if (!kunci || typeof kunci !== "object" || typeof kunci.topLevelSite !== "string") return null;
-  const hasil = { topLevelSite: pangkasTeks(kunci.topLevelSite, 253) };
+  if (!kunci || typeof kunci !== "object" || typeof kunci.topLevelSite !== "string" || !kunci.topLevelSite.trim()) return null;
+  const hasil = { topLevelSite: pangkasTeks(kunci.topLevelSite, 2048) };
   if (typeof kunci.hasCrossSiteAncestor === "boolean") hasil.hasCrossSiteAncestor = kunci.hasCrossSiteAncestor;
   return hasil;
 }
@@ -197,7 +211,7 @@ function rapikanPartitionKey(kunci) {
 // Mengembalikan true kalau peringatan baru dicatat, false kalau sudah ada.
 async function catatPeringatan(peringatan) {
   const data = await chrome.storage.local.get("peringatan");
-  const daftar = data.peringatan || [];
+  const daftar = (Array.isArray(data.peringatan) ? data.peringatan : []).filter((x) => x && typeof x === "object" && !Array.isArray(x));
 
   // Cookie sesi yang sama dari situs yang sama tidak dicatat ulang dalam 10 menit.
   // Cookie dipartisi dan tidak dipartisi dengan nama yang sama adalah dua cookie berbeda.
@@ -208,15 +222,16 @@ async function catatPeringatan(peringatan) {
         p.situs === peringatan.situs &&
         p.nama === peringatan.nama &&
         situsPartisi(p) === situsPartisi(peringatan) &&
-        peringatan.waktu - (p.waktu || 0) < 10 * 60 * 1000
+        typeof p.waktu === "number" && peringatan.waktu - p.waktu >= 0 && peringatan.waktu - p.waktu < 10 * 60 * 1000
     );
     if (baruSaja) return false;
   }
 
   // Satu situs tiruan cukup satu peringatan, walau cookie-nya banyak dan subdomainnya berganti-ganti.
   if (peringatan.jenis === "domain-mirip") {
-    const utama = (d) => domainUtama(d) || bersihkanDomain(d);
-    const sudahAda = daftar.some((p) => p.jenis === "domain-mirip" && utama(p.domain) === utama(peringatan.domain));
+    const sudahAda = daftar.some(
+      (p) => p.jenis === "domain-mirip" && bersihkanDomain(p.domain) === bersihkanDomain(peringatan.domain) && (p.ditiru || null) === (peringatan.ditiru || null)
+    );
     if (sudahAda) return false;
   }
 
@@ -250,11 +265,11 @@ async function simpanPeringatan(cookie, situs) {
     jenis: "sesi",
     waktu: Date.now(),
     situs: situs,
-    domain: pangkasTeks(cookie.domain, 253),
-    nama: pangkasTeks(cookie.name, 200),
-    path: pangkasTeks(cookie.path, 200),
+    domain: pangkasTeks(cookie.domain, 2048),
+    nama: pangkasTeks(cookie.name, 2048),
+    path: pangkasTeks(cookie.path, 4096),
     secure: cookie.secure,
-    storeId: pangkasTeks(cookie.storeId, 50),
+    storeId: pangkasTeks(cookie.storeId, 200),
     alasan: tr("b.sesi.alasan", { s: situs }),
   };
   // Cookie dipartisi (CHIPS): simpan kuncinya supaya tombol hapus bisa menargetkan cookie yang tepat.
@@ -275,18 +290,21 @@ async function simpanPeringatan(cookie, situs) {
 async function simpanPeringatanDomain(cookie, mirip) {
   await muatBahasa();
   const domain = bersihkanDomain(cookie.domain);
-  const baru = await tambahPeringatan({
+  const peringatanDom = {
     jenis: "domain-mirip",
     waktu: Date.now(),
     situs: domain,
     ditiru: mirip.ditiru,
-    domain: pangkasTeks(cookie.domain, 253),
-    nama: pangkasTeks(cookie.name, 200),
-    path: pangkasTeks(cookie.path, 200),
+    domain: pangkasTeks(cookie.domain, 2048),
+    nama: pangkasTeks(cookie.name, 2048),
+    path: pangkasTeks(cookie.path, 4096),
     secure: cookie.secure,
-    storeId: pangkasTeks(cookie.storeId, 50),
+    storeId: pangkasTeks(cookie.storeId, 200),
     alasan: tr("b.dom.alasan", { a: mirip.alasan }),
-  });
+  };
+  const kunciPartisiDom = rapikanPartitionKey(cookie.partitionKey);
+  if (kunciPartisiDom) peringatanDom.partitionKey = kunciPartisiDom;
+  const baru = await tambahPeringatan(peringatanDom);
 
   if (baru) {
     await kirimNotifikasi(
@@ -348,7 +366,7 @@ async function tanganiPerubahanCookie(info) {
     if (partisiLintasSitus(cookie, situs)) return;
 
     // Kalau kamu sedang membuka situs itu, perubahan cookie wajar (misalnya login).
-    if (await adaTabTerbuka(situs)) return;
+    if (await adaTabTerbuka(situs, cookie.storeId)) return;
 
     // Selain itu: mencurigakan! Catat dan beri peringatan.
     await simpanPeringatan(cookie, situs);
@@ -437,6 +455,10 @@ async function jalankanBersihOtomatis(sumber) {
         penandaJendela = data.jendelaTertutup || null;
         if (!penandaJendela) return false;
       }
+      if ((await ambilHapusSaatBuka()).length === 0) {
+        if (penandaJendela) await chrome.storage.local.remove("jendelaTertutup");
+        return false;
+      }
       if (chrome.storage.session) {
         try {
           const sesi = await chrome.storage.session.get("bersihOtomatisTerakhir");
@@ -469,25 +491,26 @@ async function saatBrowserDibuka() {
 }
 chrome.runtime.onStartup.addListener(saatBrowserDibuka);
 
-// Menandai bahwa jendela biasa terakhir sudah ditutup.
+// Menandai bahwa jendela biasa terakhir sudah ditutup. Dikunci bersama saatJendelaDibuat
+// supaya jendela baru yang muncul di tengah pembacaan tidak membuat penanda hilang/nyangkut.
 async function tandaiJendelaTertutup() {
   try {
-    const jendela = await chrome.windows.getAll({ windowTypes: ["normal"] });
-    if (jendela.length === 0) await chrome.storage.local.set({ jendelaTertutup: Date.now() });
-  } catch (e) {
-    // Abaikan: pemicu onStartup tetap berjalan.
-  }
+    await navigator.locks.request("jendelaBersih", async () => {
+      const jendela = await chrome.windows.getAll({ windowTypes: ["normal"] });
+      if (jendela.length === 0) await chrome.storage.local.set({ jendelaTertutup: Date.now() });
+      else await chrome.storage.local.remove("jendelaTertutup");
+    });
+  } catch (e) {}
 }
 
-// Jendela baru dibuat setelah semua jendela ditutup = browser "dibuka" lagi.
 async function saatJendelaDibuat() {
   try {
-    const data = await chrome.storage.local.get("jendelaTertutup");
-    if (!data.jendelaTertutup) return;
-    await jalankanBersihOtomatis("jendela");
-  } catch (e) {
-    // Abaikan: pemicu berikutnya dapat mencoba lagi.
-  }
+    const ada = await navigator.locks.request("jendelaBersih", async () => {
+      const data = await chrome.storage.local.get("jendelaTertutup");
+      return !!data.jendelaTertutup;
+    });
+    if (ada) await jalankanBersihOtomatis("jendela");
+  } catch (e) {}
 }
 chrome.windows.onRemoved.addListener(tandaiJendelaTertutup);
 chrome.windows.onCreated.addListener(saatJendelaDibuat);
@@ -516,14 +539,14 @@ function daftarSitusTab(nilai) {
 async function ambilPetaTab() {
   if (!chrome.storage.session) return {};
   const d = await chrome.storage.session.get("petaTab");
-  return d.petaTab || {};
+  return d.petaTab && typeof d.petaTab === "object" && !Array.isArray(d.petaTab) ? d.petaTab : {};
 }
 
 async function catatTab(idTab, alamat) {
   if (!chrome.storage.session || typeof alamat !== "string") return;
   const [peta, daftar] = await Promise.all([ambilPetaTab(), ambilHapusSaatTabTutup()]);
-  const situs = situsDariAlamat(alamat);
-  if (!situs || !daftar.includes(situs)) return;
+  const situs = situsTerlindungiDariAlamat(alamat, daftar);
+  if (!situs) return;
   const ada = daftarSitusTab(peta[idTab]);
   if (!ada.includes(situs)) {
     ada.push(situs);
@@ -540,20 +563,24 @@ async function sinkronTab() {
     ambilPetaTab(),
     ambilHapusSaatTabTutup(),
   ]);
-  const idTerbuka = new Set(tabs.map((t) => String(t.id)));
   const baru = {};
+  // Entri tab yang sudah tidak terbuka TIDAK dibuang di sini: service worker bisa bangun
+  // karena tabs.onRemoved dan sinkronTab antre sebelum saatTabDitutup. Membuangnya membuat
+  // hapus-saat-tab-tutup gagal diam-diam. saatTabDitutup yang membersihkan entrinya.
   for (const id of Object.keys(peta)) {
-    if (!idTerbuka.has(id)) continue;
-    const sisa = daftarSitusTab(peta[id]).filter((s) => daftar.includes(s));
+    const sisa = daftarSitusTab(peta[id]).filter((x) => daftar.includes(x));
     if (sisa.length > 0) baru[id] = sisa;
   }
   for (const t of tabs) {
-    if (typeof t.url !== "string" || t.id == null) continue;
-    const situs = situsDariAlamat(t.url);
-    if (!situs || !daftar.includes(situs)) continue;
-    const ada = daftarSitusTab(baru[t.id]);
-    if (!ada.includes(situs)) ada.push(situs);
-    baru[t.id] = ada;
+    if (t.id == null) continue;
+    for (const alamat of [t.url, t.pendingUrl]) {
+      if (typeof alamat !== "string") continue;
+      const situs = situsTerlindungiDariAlamat(alamat, daftar);
+      if (!situs) continue;
+      const ada = daftarSitusTab(baru[t.id]);
+      if (!ada.includes(situs)) ada.push(situs);
+      baru[t.id] = ada;
+    }
   }
   await chrome.storage.session.set({ petaTab: baru });
 }
@@ -564,7 +591,7 @@ async function saatTabDitutup(idTab) {
   if (daftarSitus.length === 0) return;
   delete peta[idTab];
   await chrome.storage.session.set({ petaTab: peta });
-  const tersisa = (await chrome.tabs.query({})).map((t) => t.url).filter(Boolean);
+  const tersisa = (await chrome.tabs.query({})).flatMap((t) => [t.url, t.pendingUrl]).filter(Boolean);
   for (const situs of daftarSitus) {
     try {
       await hapusSetelahTabTutup(situs, tersisa);
@@ -575,8 +602,15 @@ async function saatTabDitutup(idTab) {
 }
 
 chrome.tabs.onUpdated.addListener((idTab, perubahan, tab) => {
-  if (perubahan.url !== undefined) urutkanTab(() => catatTab(idTab, perubahan.url));
+  const alamat = perubahan.url || (perubahan.status === "complete" && tab ? tab.url || tab.pendingUrl : null);
+  if (alamat) urutkanTab(() => catatTab(idTab, alamat));
 });
+if (chrome.tabs.onCreated) {
+  chrome.tabs.onCreated.addListener((tab) => {
+    const alamat = tab && (tab.url || tab.pendingUrl);
+    if (tab && tab.id != null && alamat) urutkanTab(() => catatTab(tab.id, alamat));
+  });
+}
 chrome.tabs.onReplaced.addListener((idBaru, idLama) =>
   urutkanTab(async () => {
     const peta = await ambilPetaTab();

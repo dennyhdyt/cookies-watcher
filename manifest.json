@@ -3,11 +3,13 @@
   "name": "Pemantau Cookies",
   "version": "0.6.7",
   "description": "Memantau perubahan cookies sesi yang mencurigakan dan membantu menghapusnya.",
+  "minimum_chrome_version": "119",
+  "incognito": "spanning",
   "permissions": ["cookies", "storage", "notifications"],
   "optional_permissions": ["management", "browsingData", "scripting"],
   "host_permissions": ["<all_urls>"],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'self'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   },
   "background": {
     "service_worker": "background.js"

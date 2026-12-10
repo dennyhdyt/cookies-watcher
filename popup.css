@@ -268,7 +268,6 @@ summary {
   display: flex;
   border: 1px solid #dadce0;
   border-radius: 6px;
-  overflow: hidden;
 }
 
 .bahasa button {
@@ -401,3 +400,20 @@ section.status h2 {
 .pil { border: 1px solid #dadce0; background: #ffffff; color: #5f6368; border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
 .pil.aktif { border-color: #1a73e8; background: #e8f0fe; color: #174ea6; font-weight: 600; }
 .centang > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Aksesibilitas ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+button:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+}
+.bahasa button:focus-visible {
+  outline-offset: -2px;
+}

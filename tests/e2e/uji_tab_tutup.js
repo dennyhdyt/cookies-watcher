@@ -24,7 +24,7 @@ const nama = async (ctx) => (await ctx.cookies()).map((c) => c.domain + ':' + c.
   const g = await ctx.newPage(); await g.goto('https://github.com/x');
   await tidur(600);
   const peta = await sw.evaluate(async () => (await chrome.storage.session.get('petaTab')).petaTab);
-  ok('1 peta hanya berisi situs di daftar, tanpa alamat lengkap', Object.values(peta).length === 2 && Object.values(peta).every((v) => v === 'facebook.com'), peta);
+  ok('1 peta hanya berisi situs di daftar, tanpa alamat lengkap', Object.values(peta).length === 2 && Object.values(peta).every((v) => Array.isArray(v) && v.length === 1 && v[0] === 'facebook.com'), peta);
 
   await g.close(); await tidur(700);
   ok('2 menutup tab situs yang tidak ada di daftar: cookie aman', (await nama(ctx)).includes('.github.com:sessionid'));

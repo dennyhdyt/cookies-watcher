@@ -35,6 +35,8 @@ const halamanPalsu = (ctx) => ctx.route(/^https?:\/\//, (r) => r.fulfill({ statu
   cek('A3 izin yang benar-benar aktif: hanya cookies, storage, notifications + semua situs', JSON.stringify([...aktif.permissions].sort()) === JSON.stringify(['cookies', 'notifications', 'storage']) && JSON.stringify(aktif.origins) === '["<all_urls>"]', aktif);
   cek('A4 chrome.management.getAll/onInstalled tidak tersedia (belum diizinkan), tetapi service worker tetap hidup', (await sw.evaluate(() => typeof (chrome.management || {}).getAll + typeof (chrome.management || {}).onInstalled)) === 'undefinedundefined' && (await sw.evaluate(() => typeof chrome.cookies.onChanged)) === 'object');
   cek('A4b CSP di manifest terbaca browser', /script-src 'self'/.test(mf.content_security_policy.extension_pages), mf.content_security_policy);
+  const cspMf = mf.content_security_policy.extension_pages;
+  cek('A4c CSP lengkap: default-src/connect-src none, img-src self, form-action none', /default-src 'none'/.test(cspMf) && /connect-src 'none'/.test(cspMf) && /img-src 'self'/.test(cspMf) && /form-action 'none'/.test(cspMf), cspMf);
 
   // Deteksi tab tetap jalan tanpa izin "tabs"
   await ctx.addCookies([{ name: 'sessionid', value: 'v', domain: '.facebook.com', path: '/', secure: true }]);
@@ -99,6 +101,13 @@ const halamanPalsu = (ctx) => ctx.route(/^https?:\/\//, (r) => r.fulfill({ statu
   cek('A13 CSP memblokir script inline di popup (eval tidak diuji: evaluate() Playwright melewati CSP)', !csp.inline, csp);
   const luar = await popup.evaluate(() => new Promise((r) => { const s = document.createElement('script'); s.src = 'https://skrip-jahat.test/x.js'; s.onload = () => r('dimuat'); s.onerror = () => r('diblokir'); document.head.append(s); }));
   cek('A14 skrip dari alamat luar diblokir dan tidak pernah diminta ke jaringan', luar === 'diblokir' && !diminta.some((u) => /skrip-jahat/.test(u)), [luar, diminta.filter((u) => /skrip-jahat/.test(u))]);
+  const sambung = await popup.evaluate(async () => {
+    const h = {};
+    try { await fetch('https://sambung-jahat.test/x'); h.fetch = 'lolos'; } catch (e) { h.fetch = 'diblokir'; }
+    h.ws = await new Promise((r) => { try { const w = new WebSocket('wss://sambung-jahat.test/'); w.onopen = () => r('lolos'); w.onerror = () => r('diblokir'); setTimeout(() => r('diblokir'), 2000); } catch (e) { r('diblokir'); } });
+    return h;
+  });
+  cek('A14b connect-src none memblokir fetch dan WebSocket dari popup, tanpa permintaan jaringan', sambung.fetch === 'diblokir' && sambung.ws === 'diblokir' && !diminta.some((u) => /sambung-jahat/.test(u)), [sambung, diminta.filter((u) => /sambung-jahat/.test(u))]);
 
   // Isolasi dari halaman web biasa
   const jahat = await ctx.newPage(); await jahat.goto('https://halaman-jahat.test/');

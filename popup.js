@@ -33,7 +33,7 @@ function judulDomain(ditiru, domain) {
 // Membuat satu kotak item di layar.
 // PENTING: kita pakai textContent (bukan innerHTML) supaya nama cookie
 // atau domain yang berbahaya tidak bisa menjalankan kode di ekstensi kita.
-function buatItem(judul, alasan, labelTombol, aksi, bahaya) {
+function buatItem(judul, alasan, labelTombol, aksi, bahaya, kelasTombol) {
   const kotak = document.createElement("div");
   kotak.className = "item" + (bahaya ? " bahaya" : "");
 
@@ -45,7 +45,7 @@ function buatItem(judul, alasan, labelTombol, aksi, bahaya) {
   elAlasan.className = "alasan";
   elAlasan.textContent = alasan;
 
-  kotak.append(elJudul, elAlasan, buatTombol(labelTombol, "hapus", aksi));
+  kotak.append(elJudul, elAlasan, buatTombol(labelTombol, kelasTombol === undefined ? "hapus" : kelasTombol, aksi));
   return kotak;
 }
 
@@ -94,7 +94,7 @@ function rapikanNamaSitus(teks) {
   t = t.replace(/^https?:\/\//, "");
   t = t.split("/")[0].split("?")[0].split("#")[0];
   t = t.replace(/^www\./, "").replace(/^\./, "");
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t)) return null;
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t) || t.includes("..")) return null;
   return t;
 }
 
@@ -122,6 +122,31 @@ async function tampilkanPeringatan() {
 
   for (const p of daftar) {
     const waktu = formatWaktu(p.waktu);
+
+    if (p.jenis === "ekstensi") {
+      const tingkat = tr(p.tinggi ? "x.tinggi" : "x.sedang");
+      const item = buatItem(
+        tr("p.extJudul", { n: p.nama, t: tingkat }),
+        p.alasan + " (" + waktu + ")",
+        tr("p.bukaExt"),
+        () => {
+          const tabExt = document.getElementById("tab-ekstensi");
+          if (tabExt) pilihTab(tabExt);
+          tampilkanEkstensi();
+        },
+        !!p.tinggi,
+        ""
+      );
+      if (!p.tinggi) item.classList.add("perhatian");
+      item.append(
+        buatTombol(tr("p.tutup"), "kecil", async () => {
+          await buangPeringatan(p);
+        })
+      );
+      wadah.append(item);
+      continue;
+    }
+
     const mirip = p.jenis === "domain-mirip";
 
     const item = mirip
@@ -191,8 +216,25 @@ async function buangPeringatan(p) {
   const sisa = await navigator.locks.request("peringatan", async () => {
     const data = await chrome.storage.local.get("peringatan");
     const partisi = (x) => (x.partitionKey && x.partitionKey.topLevelSite) || "";
+    const sisaDaftar = (data.peringatan || []).filter((x) => {
+      if (p.jenis === "ekstensi") {
+        return !(x.jenis === "ekstensi" && x.waktu === p.waktu && x.idEkstensi === p.idEkstensi);
+      }
+      return !(x.jenis === p.jenis && x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama && partisi(x) === partisi(p));
+    });
+    await chrome.storage.local.set({ peringatan: sisaDaftar });
+    return sisaDaftar;
+  });
+  await setBadge(sisa.length);
+  tampilkanPeringatan();
+}
+
+// Membuang semua peringatan untuk satu id ekstensi (dipanggil setelah dinonaktifkan/dihapus/dipercayai).
+async function buangPeringatanEkstensi(idEkstensi) {
+  const sisa = await navigator.locks.request("peringatan", async () => {
+    const data = await chrome.storage.local.get("peringatan");
     const sisaDaftar = (data.peringatan || []).filter(
-      (x) => !(x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama && partisi(x) === partisi(p))
+      (x) => !(x.jenis === "ekstensi" && x.idEkstensi === idEkstensi)
     );
     await chrome.storage.local.set({ peringatan: sisaDaftar });
     return sisaDaftar;
@@ -277,8 +319,7 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
   const tombolPercayaiDomain = (dom, item) =>
     buatTombol(tr("s.percayai"), "percaya", async () => {
       if (!confirm(tr("s.konfPercaya", { d: dom }))) return;
-      await tambahKeDaftarPutih(dom);
-      item.remove();
+      if (await tambahKeDaftarPutih(dom)) item.remove();
     });
 
   for (const [dom, catatan] of domainMirip) {
@@ -288,7 +329,16 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
       tr("p.hapusDom"),
       async () => {
         if (!confirm(tr("p.konfDom", { s: dom }))) return;
-        await hapusSemuaCookieDomain(dom);
+        let jumlah = 0;
+        try {
+          jumlah = await hapusSemuaCookieDomain(dom);
+        } catch (e) {
+          jumlah = 0;
+        }
+        if (jumlah === 0) {
+          alert(tr("p.gagalHapusDom"));
+          return;
+        }
         item.remove();
       },
       true
@@ -304,7 +354,16 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
       tr("p.hapusDom"),
       async () => {
         if (!confirm(tr("p.konfDom", { s: dom }))) return;
-        await hapusSemuaCookieDomain(dom);
+        let jumlah = 0;
+        try {
+          jumlah = await hapusSemuaCookieDomain(dom);
+        } catch (e) {
+          jumlah = 0;
+        }
+        if (jumlah === 0) {
+          alert(tr("p.gagalHapusDom"));
+          return;
+        }
         item.remove();
       },
       false
@@ -321,7 +380,16 @@ document.getElementById("tombolPindai").addEventListener("click", async () => {
       tr("s.hapus"),
       async () => {
         if (!confirm(tr("s.konfCk", { n: cookie.name }))) return;
-        await hapusCookie(cookie);
+        let terhapus = false;
+        try {
+          terhapus = await hapusCookie(cookie);
+        } catch (e) {
+          terhapus = false;
+        }
+        if (!terhapus) {
+          alert(tr("s.gagalHapusCk"));
+          return;
+        }
         item.remove();
       },
       false
@@ -407,6 +475,7 @@ async function tampilkanEkstensi() {
           alert(tr("x.gagalNonaktif"));
           return;
         }
+        await buangPeringatanEkstensi(info.id);
         tampilkanEkstensi();
       },
       h.tinggi
@@ -420,11 +489,13 @@ async function tampilkanEkstensi() {
         } catch (e) {
           return; // dibatalkan atau tidak bisa dihapus
         }
+        await buangPeringatanEkstensi(info.id);
         tampilkanEkstensi();
       }),
       buatTombol(tr("s.percayai"), "percaya", async () => {
         if (!confirm(tr("x.konfPercaya", { n: info.name }))) return;
         await tambahEkstensiTepercaya(info);
+        await buangPeringatanEkstensi(info.id);
         tampilkanEkstensi();
       })
     );
@@ -473,20 +544,30 @@ async function tampilkanEkstensiTepercaya() {
 // ---------- Bagian 7: Daftar putih ----------
 
 // Menambah satu situs ke daftar putih, lalu membuang peringatan lama dari situs itu.
+// Mengembalikan false kalau situs tidak valid atau terlalu umum.
 async function tambahKeDaftarPutih(situs) {
+  const bersih = bersihkanDomain(String(situs || "").trim().toLowerCase());
+  if (!entriDaftarPutihValid(bersih)) return false;
+
   const daftar = await ambilDaftarPutih();
-  if (!daftar.includes(situs)) {
-    daftar.push(situs);
+  if (!daftar.includes(bersih)) {
+    daftar.push(bersih);
     await chrome.storage.local.set({ daftarPutih: daftar });
   }
 
-  const data = await chrome.storage.local.get("peringatan");
-  const sisa = (data.peringatan || []).filter((p) => !cocokDomain(p.domain, situs));
-  await chrome.storage.local.set({ peringatan: sisa });
+  const sisa = await navigator.locks.request("peringatan", async () => {
+    const data = await chrome.storage.local.get("peringatan");
+    const sisaDaftar = (data.peringatan || []).filter(
+      (p) => p.jenis === "ekstensi" || !p.domain || !cocokDomain(p.domain, bersih)
+    );
+    await chrome.storage.local.set({ peringatan: sisaDaftar });
+    return sisaDaftar;
+  });
   await setBadge(sisa.length);
 
   tampilkanPeringatan();
   tampilkanDaftarPutih();
+  return true;
 }
 
 async function tampilkanDaftarPutih() {
@@ -521,8 +602,16 @@ async function tambahDariInput() {
     pesan.textContent = tr("w.format");
     return;
   }
+  if (terlaluUmum(situs)) {
+    pesan.textContent = tr("w.terlaluUmum", { s: situs });
+    return;
+  }
 
-  await tambahKeDaftarPutih(situs);
+  const berhasil = await tambahKeDaftarPutih(situs);
+  if (!berhasil) {
+    pesan.textContent = tr("w.terlaluUmum", { s: situs });
+    return;
+  }
   pesan.textContent = tr("w.ditambah", { s: situs });
   input.value = "";
 }

@@ -24,9 +24,9 @@ Include the steps to reproduce the problem, the extension version, and the brows
 2. No network. There is no `fetch`, `XMLHttpRequest`, WebSocket, or tracking. All data is stored locally in the
    browser, and nothing is sent to any server.
 3. No outside code. There is no `eval`, inline code, or third-party library. The Content Security Policy (CSP)
-   in `manifest.json` restricts scripts to the extension's own files (`script-src 'self'`), forbids objects,
-   and forbids form submission. Network calls are forbidden by the security checker (rule 2); the CSP does
-   not by itself block `fetch`.
+   in `manifest.json` defaults to blocking everything (`default-src 'none'`), restricts scripts, styles, and
+   images to the extension's own files (`'self'`), blocks network connections (`connect-src 'none'`), and
+   forbids form submission (`form-action 'none'`).
 4. No entry points from outside. There are no message receivers, `externally_connectable`,
    `web_accessible_resources`, or `content_scripts`. Websites and other extensions have no path into this
    extension.
@@ -116,9 +116,9 @@ Sertakan langkah untuk mengulang masalahnya, versi ekstensi, dan browser yang di
 2. Tidak ada jaringan. Tidak ada `fetch`, `XMLHttpRequest`, WebSocket, atau pelacakan. Semua data tersimpan lokal
    di browser, dan tidak ada yang dikirim ke server mana pun.
 3. Tidak ada kode dari luar. Tidak ada `eval`, kode inline, atau pustaka pihak ketiga. Kebijakan keamanan konten
-   (CSP) di `manifest.json` membatasi script hanya dari berkas ekstensi sendiri (`script-src 'self'`), melarang
-   objek, dan melarang pengiriman form. Pemanggilan jaringan dilarang oleh pemeriksa keamanan (aturan 2); CSP
-   sendiri tidak memblokir `fetch`.
+   (CSP) di `manifest.json` memblokir semua sumber secara bawaan (`default-src 'none'`), membatasi skrip, gaya,
+   dan gambar hanya dari berkas ekstensi sendiri (`'self'`), memblokir koneksi jaringan (`connect-src 'none'`),
+   dan melarang pengiriman form (`form-action 'none'`).
 4. Tidak ada pintu masuk dari luar. Tidak ada penerima pesan, `externally_connectable`,
    `web_accessible_resources`, atau `content_scripts`. Situs web dan ekstensi lain tidak punya jalur ke
    ekstensi ini.

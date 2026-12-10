@@ -10,8 +10,20 @@ const cek = (nama, kondisi, d) => { total++; if (!kondisi) { gagal++; console.lo
 const p = (info) => ctx.P(Object.assign({ permissions: [], hostPermissions: [], installType: 'normal' }, info));
 
 cek('biasa tanpa izin: aman', p({}).alasan.length === 0);
+cek('cookies tanpa host permission: bukan risiko (false positive)', (() => { const h = p({ permissions: ['cookies'], hostPermissions: [] }); return h.alasan.length === 0 && !h.tinggi; })());
 cek('cookies + semua situs: tinggi', p({ permissions: ['cookies'], hostPermissions: ['<all_urls>'] }).tinggi === true);
 cek('cookies situs tertentu: sedang', (() => { const h = p({ permissions: ['cookies'], hostPermissions: ['https://a.com/*'] }); return h.alasan.length === 1 && !h.tinggi; })());
+cek('debugger: tinggi (tanpa host sekalipun)', (() => { const h = p({ permissions: ['debugger'] }); return h.alasan.length === 1 && h.tinggi && /debugger/.test(h.alasan[0]); })());
+cek('proxy: tinggi (tanpa host sekalipun)', (() => { const h = p({ permissions: ['proxy'] }); return h.alasan.length === 1 && h.tinggi && /proxy/.test(h.alasan[0]); })());
+cek('scripting + semua situs: tinggi', (() => { const h = p({ permissions: ['scripting'], hostPermissions: ['<all_urls>'] }); return h.alasan.length === 1 && h.tinggi; })());
+cek('scripting tanpa semua situs: tidak ditandai', p({ permissions: ['scripting'], hostPermissions: ['https://a.com/*'] }).alasan.length === 0 && p({ permissions: ['scripting'] }).alasan.length === 0);
+cek('declarativeNetRequest + semua situs: tinggi', (() => { const h = p({ permissions: ['declarativeNetRequest'], hostPermissions: ['*://*/*'] }); return h.alasan.length === 1 && h.tinggi; })());
+cek('declarativeNetRequestWithHostAccess + semua situs: tinggi', (() => { const h = p({ permissions: ['declarativeNetRequestWithHostAccess'], hostPermissions: ['https://*/*'] }); return h.alasan.length === 1 && h.tinggi; })());
+cek('declarativeNetRequest tanpa semua situs: tidak ditandai', p({ permissions: ['declarativeNetRequest'], hostPermissions: ['https://a.com/*'] }).alasan.length === 0 && p({ permissions: ['declarativeNetRequestWithHostAccess'] }).alasan.length === 0);
+cek('webRequest + semua situs: tinggi', (() => { const h = p({ permissions: ['webRequest'], hostPermissions: ['<all_urls>'] }); return h.alasan.length === 1 && h.tinggi; })());
+cek('webRequest situs tertentu: sedang', (() => { const h = p({ permissions: ['webRequest'], hostPermissions: ['https://a.com/*'] }); return h.alasan.length === 1 && !h.tinggi; })());
+cek('webRequestBlocking situs tertentu: sedang', (() => { const h = p({ permissions: ['webRequestBlocking'], hostPermissions: ['https://a.com/*'] }); return h.alasan.length === 1 && !h.tinggi; })());
+cek('webRequest tanpa host permission: tidak ditandai', p({ permissions: ['webRequest'] }).alasan.length === 0);
 cek('sideload: tinggi', (() => { const h = p({ installType: 'sideload' }); return h.tinggi && /program lain/.test(h.alasan[0]); })());
 cek('admin/kebijakan: tinggi', (() => { const h = p({ installType: 'admin' }); return h.tinggi && /kebijakan/.test(h.alasan[0]); })());
 cek('nativeMessaging: sedang', (() => { const h = p({ permissions: ['nativeMessaging'] }); return h.alasan.length === 1 && !h.tinggi && /nativeMessaging/.test(h.alasan[0]); })());

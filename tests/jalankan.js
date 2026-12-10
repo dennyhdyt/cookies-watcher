@@ -8,7 +8,7 @@ for (const f of semuaJs(__dirname)) {
   if (f === __filename) continue;
   if (/\/(home|tmp|root)\/[a-z]/i.test(fs.readFileSync(f, 'utf8'))) { gagal++; console.log('GAGAL path lokal di ' + path.relative(__dirname, f)); }
 }
-for (const n of ['uji_murni.js', 'uji_sinyal_murni.js', 'uji_kunci_bahasa.js', 'uji_ekstensi.js', 'uji_lindung.js', 'uji_input_jahat.js', 'uji_pemeriksa.js']) {
+for (const n of ['uji_murni.js', 'uji_sinyal_murni.js', 'uji_kunci_bahasa.js', 'uji_ekstensi.js', 'uji_lindung.js', 'uji_input_jahat.js', 'uji_latar.js', 'uji_pemeriksa.js']) {
   const r = cp.spawnSync(process.execPath, [path.join(__dirname, n)], { encoding: 'utf8' });
   const baris = (r.stdout || '').trim().split('\n').filter(Boolean);
   console.log((r.status === 0 ? 'LULUS ' : 'GAGAL ') + n + '  ' + (baris[baris.length - 1] || r.stderr.slice(0, 200)));

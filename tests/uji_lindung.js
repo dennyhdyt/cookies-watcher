@@ -4,7 +4,7 @@ const akar = path.join(__dirname, '..');
 const ctx = { chrome: { storage: { local: { get: async () => ({}), set() {} }, onChanged: { addListener() {} } } }, navigator: { language: 'id' }, URL };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(akar, 'bahasa.js'), 'utf8') + fs.readFileSync(path.join(akar, 'umum.js'), 'utf8') +
-  ';this.R = rapikanPengaturanSitus; this.J = jenisNamaCookie; this.N = namaLoginUntuk; this.JK = jenisNamaKunci;', ctx);
+  ';this.R = rapikanPengaturanSitus; this.J = jenisNamaCookie; this.N = namaLoginUntuk; this.JK = jenisNamaKunci; this.W = rapikanDaftarPutih; this.WV = entriDaftarPutihValid;', ctx);
 let gagal = 0, total = 0;
 const cek = (n, k, d) => { total++; if (!k) { gagal++; console.log('GAGAL ' + n + ' -> ' + JSON.stringify(d)); } };
 const R = (x) => JSON.parse(JSON.stringify(ctx.R(x)));
@@ -37,6 +37,25 @@ cek('next-auth.session-token, sb-x-auth-token, jwt = mirip', ['next-auth.session
 cek('theme, locale, lang = lain', ['theme', 'locale', 'lang'].every((n) => J(n) === 'lain'));
 cek('nama pilihan pengguna menjadi dikenal untuk situs itu saja', ctx.J('rahasia_toko', 'contoh.com', { global: [], perSitus: { 'contoh.com': ['rahasia_toko'] } }) === 'dikenal' && ctx.J('rahasia_toko', 'lain.com', { global: [], perSitus: { 'contoh.com': ['rahasia_toko'] } }) === 'lain');
 cek('jenisNamaKunci: token/sesi = mirip, _ga = pelacak, theme = lain', ctx.JK('token') === 'mirip' && ctx.JK('user_id_cache') === 'mirip' && ctx.JK('_ga_x') === 'pelacak' && ctx.JK('theme') === 'lain' && ctx.JK('Zebra') === 'lain');
+
+// Validasi dan pembersihan daftar putih (rapikanDaftarPutih & entriDaftarPutihValid)
+const W = (x) => JSON.parse(JSON.stringify(ctx.W(x)));
+cek('daftarPutih rusak/bukan array -> kosong', JSON.stringify(W(null)) === '[]' && JSON.stringify(W('x')) === '[]' && JSON.stringify(W({})) === '[]' && JSON.stringify(W(5)) === '[]');
+cek(
+  'daftarPutih: buang bukan-string, format rusak, terlalu umum; rapikan & deduplikasi entri sah',
+  JSON.stringify(
+    W([
+      'co.id', 'github.io', 'appspot.com', 'vercel.app', 'me.uk', 'ne.jp', 'com',
+      '', ' ', null, 123, {}, 'javascript:alert(1)', 'a..b.com', '192.168.1.1',
+      ' GitHub.com ', '.github.com', 'web.de', 'go.com', 'my.com', 'foo.appspot.com', '203.0.113.5',
+    ])
+  ) === '["github.com","web.de","go.com","my.com","foo.appspot.com","203.0.113.5"]',
+  W(['co.id', 'github.io', 'appspot.com', 'com', ' GitHub.com ', 'web.de', 'go.com', 'my.com', '203.0.113.5'])
+);
+cek(
+  'entriDaftarPutihValid: tolak terlalu umum, terima situs spesifik & IP publik',
+  !ctx.WV('co.id') && !ctx.WV('github.io') && !ctx.WV('appspot.com') && !ctx.WV('com') && ctx.WV('github.com') && ctx.WV('web.de') && ctx.WV('go.com') && ctx.WV('my.com') && ctx.WV('203.0.113.5')
+);
 
 console.log(gagal === 0 ? 'UJI_LINDUNG_OK (' + total + ' pemeriksaan)' : 'UJI_LINDUNG_ADA_MASALAH ' + gagal);
 if (gagal) process.exitCode = 1;

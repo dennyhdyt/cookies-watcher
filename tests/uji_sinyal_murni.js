@@ -30,13 +30,16 @@ const kuat = [
   [A('gооgle.com'), 'google.com'], [A('fаcebook.com'), 'facebook.com'], [A('gοοgle.com'), 'google.com'],
   [A('github.com').replace('github', A('gіthub')), 'github.com'], [A('lnstagram.com'), 'instagram.com'],
   [A('www.fаcebook.com'), 'facebook.com'], [A('tokopediа.com'), 'tokopedia.com'],
+  ['facebook.vercel.app', 'facebook.com'], ['google.netlify.app', 'google.com'], ['facebook.pages.dev', 'facebook.com'],
+  ['facebook.com.pw', 'facebook.com'], ['twitter.com.ws', 'twitter.com'], ['google.com.cc', 'google.com'],
 ];
 for (const [d, ditiru] of kuat) { const r = mirip(d, D); cek('kuat ' + d, r && r.ditiru === ditiru, r); }
 // huruf campur tanpa merek -> ditandai dengan ditiru null
 for (const d of [A('exаmple.com'), A('shоp.net')]) { const r = mirip(d, D); cek('campuran ' + d, r && r.ditiru === null && /mencampur/.test(r.alasan), r); }
 
 // 3) Harus AMAN (tidak ditandai kuat), termasuk IDN yang sah
-const aman = ['google.com', 'google.co.id', 'google.com.sg', 'google.org', 'google.dev', 'google.net', 'google.de', 'facebook.net', 'github.io', 'foo.github.io',
+const aman = ['google.com', 'google.co.id', 'google.com.sg', 'google.com.au', 'google.co.uk', 'google.org', 'google.dev', 'google.net', 'google.de', 'facebook.net', 'github.io', 'foo.github.io',
+  'google.github.io', 'facebook.github.io', 'my-blog.vercel.app', 'web.de', 'go.com', 'my.com',
   'shop.example.xyz', 'example.xyz', 'my-site.top', 'kompas.click', 'detik.xyz',
   A('münchen.de'), A('bücher.de'), A('пример.рф'), A('中文网.com'), A('日本語.jp'),
   A('аррӏе.com'),   // semua Kiril, bukan merek yang dipantau

@@ -59,12 +59,77 @@ const DOMAIN_RESMI_LAIN = [
   "twimg.com", "licdn.com",
 ];
 
-// Akhiran domain bertingkat seperti "co.id" atau "com.sg".
-const SLD_UMUM = ["co", "com", "net", "org", "ac", "go", "or", "gov", "edu", "sch", "web", "mil", "biz", "my", "desa", "ponpes"];
+// Akhiran domain negara bertingkat (ccSLD) yang dikenal. Dipakai sebagai akhiran publik
+// (bukan situs tersendiri) dan untuk mengenali versi negara resmi seperti "google.com.sg".
+// Pasangan tak dikenal seperti ".com.pw", ".com.ws", ".com.cc" tidak masuk daftar ini,
+// dan domain sah seperti "web.de", "go.com", "my.com" tidak lagi tertolak.
+const AKHIRAN_CCSLD = new Set([
+  // Indonesia
+  "co.id", "or.id", "ac.id", "go.id", "sch.id", "web.id", "my.id", "biz.id", "mil.id", "net.id", "desa.id", "ponpes.id",
+  // Inggris & Jepang
+  "co.uk", "org.uk", "me.uk", "ac.uk", "gov.uk", "net.uk", "sch.uk", "ltd.uk", "plc.uk",
+  "co.jp", "ne.jp", "or.jp", "go.jp", "ac.jp", "ed.jp", "gr.jp", "lg.jp",
+  // Asia & Oseania
+  "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au",
+  "com.sg", "net.sg", "org.sg", "edu.sg", "gov.sg",
+  "com.my", "net.my", "org.my", "edu.my", "gov.my", "mil.my",
+  "co.nz", "net.nz", "org.nz", "ac.nz", "govt.nz", "school.nz",
+  "co.kr", "ne.kr", "or.kr", "go.kr", "ac.kr",
+  "com.tw", "net.tw", "org.tw", "edu.tw", "gov.tw",
+  "com.hk", "net.hk", "org.hk", "edu.hk", "gov.hk",
+  "co.in", "net.in", "org.in", "ac.in", "edu.in", "gov.in", "gen.in", "firm.in", "ind.in",
+  "com.cn", "net.cn", "org.cn", "edu.cn", "gov.cn", "ac.cn",
+  "com.pk", "net.pk", "org.pk", "edu.pk", "gov.pk",
+  "com.bd", "net.bd", "org.bd", "edu.bd", "gov.bd", "ac.bd",
+  "com.np", "net.np", "org.np", "edu.np", "gov.np",
+  "com.kh", "net.kh", "org.kh", "edu.kh", "gov.kh",
+  "com.mm", "net.mm", "org.mm", "edu.mm", "gov.mm",
+  "com.ph", "net.ph", "org.ph", "edu.ph", "gov.ph",
+  "com.vn", "net.vn", "org.vn", "edu.vn", "gov.vn", "ac.vn",
+  "co.th", "ac.th", "go.th", "in.th", "mi.th", "net.th", "or.th",
+  "com.bn", "edu.bn", "gov.bn", "net.bn", "org.bn",
+  // Amerika
+  "com.br", "net.br", "org.br", "gov.br", "edu.br", "mil.br",
+  "com.mx", "org.mx", "gob.mx", "edu.mx", "net.mx",
+  "com.ar", "net.ar", "org.ar", "gob.ar", "gov.ar", "edu.ar",
+  "com.co", "net.co", "org.co", "edu.co", "gov.co", "mil.co",
+  "com.pe", "net.pe", "org.pe", "edu.pe", "gob.pe",
+  "com.ve", "net.ve", "org.ve", "edu.ve", "gob.ve", "co.ve",
+  // Timur Tengah & Afrika
+  "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr", "gen.tr",
+  "com.eg", "net.eg", "org.eg", "edu.eg", "gov.eg",
+  "com.sa", "net.sa", "org.sa", "edu.sa", "gov.sa",
+  "co.ae", "net.ae", "org.ae", "ac.ae", "gov.ae",
+  "co.za", "net.za", "org.za", "ac.za", "gov.za", "edu.za", "web.za",
+  "com.ng", "net.ng", "org.ng", "edu.ng", "gov.ng",
+  "com.gh", "edu.gh", "gov.gh", "org.gh",
+  "co.ke", "or.ke", "ne.ke", "go.ke", "ac.ke", "sc.ke",
+  "co.il", "org.il", "net.il", "ac.il", "gov.il",
+  // Eropa
+  "com.pl", "net.pl", "org.pl", "edu.pl", "gov.pl",
+  "com.ro", "org.ro",
+  "com.ua", "net.ua", "org.ua", "edu.ua", "gov.ua", "in.ua",
+  "com.gr", "net.gr", "org.gr", "edu.gr", "gov.gr",
+  "com.pt", "org.pt", "edu.pt", "gov.pt", "net.pt",
+  "com.es", "nom.es", "org.es", "gob.es", "edu.es",
+]);
 
-// Layanan hosting gratis: tiap pemakai punya subdomain sendiri, jadi "foo.github.io" itu satu situs
-// dan "github.io" sendiri bukan situs. Daftar ini tidak lengkap.
-const AKHIRAN_HOSTING = ["github.io", "blogspot.com", "herokuapp.com", "vercel.app", "netlify.app", "pages.dev", "workers.dev"];
+// Layanan hosting gratis/bersama: tiap pemakai punya subdomain sendiri, jadi "foo.github.io" itu
+// satu situs dan "github.io" sendiri bukan situs. Daftar ini tidak lengkap.
+const AKHIRAN_HOSTING = [
+  "github.io", "blogspot.com", "herokuapp.com", "vercel.app", "netlify.app",
+  "pages.dev", "workers.dev", "appspot.com", "firebaseapp.com", "onrender.com",
+  "azurewebsites.net",
+];
+
+// Hosting bersama di mana nama merek persis (misalnya "facebook.vercel.app") patut dicurigai
+// sebagai situs tiruan. "github.io" dikecualikan karena subdomainnya terikat ke akun/organisasi
+// GitHub resmi (misalnya google.github.io, facebook.github.io), sedangkan bentuk tiruan seperti
+// "facebook-login.github.io" atau "faceb00k.github.io" tetap tertangkap oleh aturan lain.
+const AKHIRAN_HOSTING_TIRUAN = AKHIRAN_HOSTING.filter((h) => h !== "github.io");
+
+// Gabungan akhiran publik 2-label (ccSLD dikenal + hosting bersama).
+const AKHIRAN_PUBLIK = new Set([...AKHIRAN_CCSLD, ...AKHIRAN_HOSTING]);
 
 // Kata yang sering dipakai situs tiruan: "facebook-login.com", "google-verify.net", dst.
 const KATA_PENIPUAN = /(login|signin|sign-in|secure|verify|verification|account|support|auth|password|recover|update|helpdesk|security)/;
@@ -110,13 +175,12 @@ function cocokSalahSatu(domain, daftarSitus) {
 }
 
 // Posisi "nama utama" dalam daftar bagian domain.
-// "google.com" -> 0, "a.evil.com" -> 1, "bca.co.id" -> 0
+// "google.com" -> 0, "a.evil.com" -> 1, "bca.co.id" -> 0, "foo.appspot.com" -> 0
 function indeksNamaUtama(bagian) {
   const n = bagian.length;
-  if (n >= 3 && bagian[n - 1].length === 2 && SLD_UMUM.includes(bagian[n - 2])) {
+  if (n >= 3 && AKHIRAN_PUBLIK.has(bagian.slice(-2).join("."))) {
     return n - 3;
   }
-  if (n >= 3 && AKHIRAN_HOSTING.includes(bagian.slice(-2).join("."))) return n - 3;
   return Math.max(0, n - 2);
 }
 
@@ -322,9 +386,12 @@ function periksaDomainMirip(domain, daftarSitus) {
     if (merek.length < 5) continue; // nama pendek (misal "x") terlalu sering salah cocok
 
     // 1) Memuat alamat resmi lengkap, tapi bukan milik situs itu.
-    //    Contoh: "google.com.evil.net". Versi negara seperti "google.com.sg" wajar.
+    //    Contoh: "google.com.evil.net", "facebook.com.pw". Versi negara hanya diterima
+    //    untuk pasangan ccSLD yang dikenal (misalnya "google.com.sg").
     const polaNegara = new RegExp("(^|\\.)" + situs.replace(/\./g, "\\.") + "\\.[a-z]{2}$");
-    if (d.includes(situs) && !polaNegara.test(d)) {
+    const cocokNegara = situs.split(".").length === 2 && polaNegara.test(d);
+    const ccSld = cocokNegara ? bagian.slice(-2).join(".") : "";
+    if (d.includes(situs) && !(cocokNegara && AKHIRAN_CCSLD.has(ccSld))) {
       return { ditiru: situs, alasan: tr("m.alamat", { s: situs }) };
     }
 
@@ -337,13 +404,20 @@ function periksaDomainMirip(domain, daftarSitus) {
           return { ditiru: situs, alasan: tr("m.subdomain", { m: merek }) };
         }
 
-        // 2b) Nama persis sama, tetapi di akhiran yang sering disalahgunakan.
-        //     Contoh: "google.xyz". Akhiran negara seperti "google.co.id" wajar.
+        // 2b) Nama persis sama, tetapi di akhiran yang sering disalahgunakan atau
+        //     di layanan hosting gratis/bersama (misalnya "facebook.vercel.app").
+        //     Akhiran negara seperti "google.co.id" wajar.
         const akhiran = bagian[bagian.length - 1];
         if (AKHIRAN_SERING_DISALAHGUNAKAN.includes(akhiran)) {
           return {
             ditiru: situs,
             alasan: tr("m.akhiran", { m: merek, a: akhiran }),
+          };
+        }
+        if (hosting && AKHIRAN_HOSTING_TIRUAN.includes(hosting)) {
+          return {
+            ditiru: situs,
+            alasan: tr("m.hosting", { m: merek, a: hosting }),
           };
         }
         continue; // nama sama dengan akhiran lain (google.co.id) wajar
@@ -383,9 +457,29 @@ function periksaDomainMirip(domain, daftarSitus) {
 
 // ---------- Penyimpanan (chrome.storage) ----------
 
+// Memeriksa apakah satu entri daftar putih valid (domain spesifik atau IP publik, tidak terlalu umum).
+function entriDaftarPutihValid(d) {
+  if (typeof d !== "string" || !d || d.length > 253) return false;
+  if (terlaluUmum(d)) return false;
+  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) || ipPublik(d);
+}
+
+// Membersihkan daftar putih dari penyimpanan: entri rusak, bukan string, atau terlalu umum dibuang.
+function rapikanDaftarPutih(mentah) {
+  if (!Array.isArray(mentah)) return [];
+  const hasil = [];
+  for (const item of mentah) {
+    if (typeof item !== "string") continue;
+    const d = bersihkanDomain(item.trim().toLowerCase());
+    if (!entriDaftarPutihValid(d)) continue;
+    if (!hasil.includes(d)) hasil.push(d);
+  }
+  return hasil;
+}
+
 async function ambilDaftarPutih() {
   const data = await chrome.storage.local.get("daftarPutih");
-  return data.daftarPutih || [];
+  return rapikanDaftarPutih(data.daftarPutih);
 }
 
 // Situs yang dipantau: situs bawaan ditambah situs yang kamu lindungi sendiri.
@@ -683,11 +777,12 @@ async function ambilHasilBersih() {
   return data.hasilBersih || null;
 }
 
-// Nama yang terlalu umum (co.id, com, ...) akan mencakup ribuan situs, jadi ditolak.
+// Nama yang terlalu umum (co.id, github.io, appspot.com, com, ...) akan mencakup ribuan situs, jadi ditolak.
 function terlaluUmum(situs) {
-  const bagian = situs.split(".");
-  if (AKHIRAN_HOSTING.includes(situs)) return true;
-  return bagian.length < 2 || (bagian.length === 2 && SLD_UMUM.includes(bagian[0]));
+  const d = bersihkanDomain(String(situs || "").trim().toLowerCase());
+  const bagian = d.split(".");
+  if (bagian.length < 2 || bagian.some((b) => !b)) return true;
+  return bagian.length === 2 && AKHIRAN_PUBLIK.has(d);
 }
 
 // Domain utama sebuah situs. "www.facebook.com" -> "facebook.com", "m.tokokita.co.id" -> "tokokita.co.id".

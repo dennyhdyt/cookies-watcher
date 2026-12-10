@@ -67,10 +67,18 @@ if (manifest) {
   const csp = (manifest.content_security_policy || {}).extension_pages || "";
   if (/unsafe-eval|unsafe-inline|https?:|\*/.test(csp)) {
     gagal.push("content_security_policy melonggarkan aturan (unsafe-eval/unsafe-inline/alamat luar): " + csp);
-  } else if (!/script-src\s+'self'(\s*;|\s*$)/.test(csp)) {
-    gagal.push("content_security_policy.extension_pages harus memuat \"script-src 'self'\".");
   } else {
-    lolos.push("Kebijakan keamanan konten (CSP): " + csp);
+    const wajibCsp = [
+      ["default-src 'none'", /(?:^|;)\s*default-src\s+'none'(\s*;|\s*$)/],
+      ["script-src 'self'", /(?:^|;)\s*script-src\s+'self'(\s*;|\s*$)/],
+      ["connect-src 'none'", /(?:^|;)\s*connect-src\s+'none'(\s*;|\s*$)/],
+    ];
+    const kurangCsp = wajibCsp.filter(([, pola]) => !pola.test(csp)).map(([nama]) => nama);
+    if (kurangCsp.length) {
+      gagal.push("content_security_policy.extension_pages harus memuat: " + kurangCsp.join(", ") + ".");
+    } else {
+      lolos.push("Kebijakan keamanan konten (CSP): " + csp);
+    }
   }
 
   const sw = manifest.background && manifest.background.service_worker;

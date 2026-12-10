@@ -16,10 +16,26 @@ const harusDitandai = [
   ['faceb00k-login.com', 'facebook.com'], ['facebok-verify.net', 'facebook.com'], ['faceb00klogin.com', 'facebook.com'],
   ['g00gle-account.xyz', 'google.com'], ['gihtub_login.com', 'github.com'], ['secure-linkedln.com', 'linkedin.com'],
   ['www.g00gle-support.com', 'google.com'],
+  // Merek persis di layanan hosting gratis/bersama
+  ['facebook.vercel.app', 'facebook.com'], ['google.netlify.app', 'google.com'],
+  ['facebook.pages.dev', 'facebook.com'], ['linkedin.herokuapp.com', 'linkedin.com'],
+  ['instagram.workers.dev', 'instagram.com'], ['facebook.blogspot.com', 'facebook.com'],
+  ['google.appspot.com', 'google.com'], ['facebook.firebaseapp.com', 'facebook.com'],
+  ['google.onrender.com', 'google.com'], ['facebook.azurewebsites.net', 'facebook.com'],
+  ['www.facebook.vercel.app', 'facebook.com'],
+  // Tiruan di github.io tetap tertangkap lewat leet / subdomain
+  ['faceb00k.github.io', 'facebook.com'], ['facebook.evil.github.io', 'facebook.com'],
+  // polaNegara: ccTLD tak dikenal / sering disalahgunakan tidak lagi dianggap versi negara sah
+  ['facebook.com.pw', 'facebook.com'], ['twitter.com.ws', 'twitter.com'],
+  ['google.com.cc', 'google.com'], ['google.com.zz', 'google.com'], ['google.com.uk', 'google.com'],
 ];
 const harusAman = [
   'withgoogle.com', 'lh3.googleusercontent.com', 'toko.my.id', 'bagus.github.io',
+  'google.github.io', 'facebook.github.io', 'linkedin.github.io',
+  'my-app.vercel.app', 'portfolio.netlify.app', 'docs.pages.dev', 'demo.herokuapp.com', 'api.workers.dev', 'myproj.appspot.com',
   'facebook.com', 'm.facebook.com', 'accounts.google.com', 'google.co.id', 'google.com.sg', 'www.google.co.id',
+  'google.com.au', 'google.com.br', 'google.com.my', 'google.co.uk', 'google.co.jp',
+  'web.de', 'go.com', 'my.com',
   'googleapis.com', 'fonts.gstatic.com', 'foo.github.io', 'raw.githubusercontent.com', 'fbcdn.net', 'static.xx.fbcdn.net',
   'doubleclick.net', 'tokopedia.com', 'shopee.co.id', 'bca.co.id', 'detik.com', 'kompas.com', 'gitlab.com',
   'microsoft.com', 'localhost', '127.0.0.1', '192.168.1.5', 'ads.tracker-cdn.net', 'cdn.jsdelivr.net',
@@ -56,6 +72,20 @@ cek.push(
   du('toko.my.id') === 'toko.my.id', tu('my.id'), tu('desa.id'),
   du('foo.github.io') === 'foo.github.io', tu('github.io'), tu('blogspot.com'),
   du('a.b.foo.github.io') === 'foo.github.io', !tu('foo.github.io'),
+  du('foo.appspot.com') === 'foo.appspot.com', tu('appspot.com'), !tu('foo.appspot.com'),
+  du('foo.firebaseapp.com') === 'foo.firebaseapp.com', tu('firebaseapp.com'),
+  du('foo.onrender.com') === 'foo.onrender.com', tu('onrender.com'),
+  du('foo.azurewebsites.net') === 'foo.azurewebsites.net', tu('azurewebsites.net'),
+  du('foo.vercel.app') === 'foo.vercel.app', tu('vercel.app'),
+  du('foo.netlify.app') === 'foo.netlify.app', tu('netlify.app'),
+  du('foo.pages.dev') === 'foo.pages.dev', tu('pages.dev'),
+  du('foo.herokuapp.com') === 'foo.herokuapp.com', tu('herokuapp.com'),
+  du('foo.workers.dev') === 'foo.workers.dev', tu('workers.dev'),
+  du('foo.me.uk') === 'foo.me.uk', tu('me.uk'), !tu('foo.me.uk'),
+  du('foo.ne.jp') === 'foo.ne.jp', tu('ne.jp'), !tu('foo.ne.jp'),
+  !tu('web.de'), du('mail.web.de') === 'web.de',
+  !tu('go.com'), du('abc.go.com') === 'go.com',
+  !tu('my.com'), du('mail.my.com') === 'my.com',
   du('www.tokopedia.com') === 'tokopedia.com', du('m.bca.co.id') === 'bca.co.id'
 );
 if (cek.some(x => !x)) { gagal++; console.log('FUNGSI WAKTU/KELOMPOK GAGAL', JSON.stringify(cek)); }

@@ -47,6 +47,10 @@ const KAMUS = {
     "p.hapusCk": "Hapus cookie ini",
     "p.konfCk": "Hapus cookie '{n}' dari {s}? Kamu mungkin logout dari situs itu.",
     "p.gagalHapusCk": "Cookie ini tidak terhapus (mungkin sudah berubah atau cookie partitioned). Peringatannya tidak dibuang.",
+    "p.gagalHapusDom": "Tidak ada cookie dari domain ini yang terhapus (mungkin sudah hilang atau gagal dihapus).",
+    "p.extJudul": "Ekstensi berisiko: {n} ({t})",
+    "p.bukaExt": "Buka tab Ekstensi",
+    "p.tutup": "Tutup",
     "p.percaya": "Percayai situs ini",
     "p.perhatian": "PERHATIAN: domain ini terlihat mencurigakan",
     "p.meniru": " (meniru {x})",
@@ -65,6 +69,7 @@ const KAMUS = {
     "s.tanda": "Tanda: {a}. Menyimpan {n} cookie.",
     "s.hapus": "Hapus",
     "s.konfCk": "Hapus cookie '{n}'? Kamu mungkin logout dari situs itu.",
+    "s.gagalHapusCk": "Cookie ini tidak terhapus (mungkin sudah berubah atau cookie partitioned).",
     "s.kosong": "Tidak ada domain mencurigakan atau cookie sesi berisiko ditemukan.",
 
     // ----- Ekstensi -----
@@ -86,6 +91,11 @@ const KAMUS = {
     "e.semua": "bisa membaca dan mengubah cookies di SEMUA situs",
     "e.tertentu": "punya izin cookies (untuk situs tertentu)",
     "e.lalulintas": "bisa melihat semua lalu lintas web, termasuk cookie yang terkirim",
+    "e.lalulintasTertentu": "bisa melihat lalu lintas web (untuk situs tertentu)",
+    "e.debugger": "bisa mengendalikan tab lewat izin debugger (termasuk membaca cookie HttpOnly dan lalu lintas jaringan)",
+    "e.proxy": "bisa mengarahkan seluruh lalu lintas jaringan browser lewat proxy",
+    "e.scripting": "bisa menyuntikkan skrip ke SEMUA situs web",
+    "e.dnr": "bisa mengubah atau mengalihkan permintaan jaringan di SEMUA situs (declarativeNetRequest)",
     "e.sideload": "dipasang oleh program lain di komputermu (bukan dari toko resmi, bukan lewat kamu)",
     "e.admin": "dipasang lewat kebijakan sistem (registry/Group Policy), bukan olehmu",
     "e.native": "bisa berkomunikasi dengan program di komputermu (nativeMessaging)",
@@ -198,6 +208,7 @@ const KAMUS = {
     // ----- Daftar putih -----
     "w.kosong": "Belum ada situs di daftar putih.",
     "w.format": "Format tidak valid. Contoh yang benar: github.com",
+    "w.terlaluUmum": "'{s}' terlalu umum untuk daftar putih karena mencakup terlalu banyak situs. Masukkan nama situs yang lebih spesifik.",
     "w.ditambah": "{s} ditambahkan ke daftar putih.",
     "w.keluarkan": "Keluarkan",
 
@@ -209,6 +220,7 @@ const KAMUS = {
     "m.alamat": "memuat alamat '{s}' tetapi bukan milik situs itu",
     "m.subdomain": "memakai nama '{m}' sebagai subdomain dari domain lain",
     "m.akhiran": "memakai nama persis '{m}' di akhiran .{a} yang sering disalahgunakan",
+    "m.hosting": "memakai nama persis '{m}' di layanan hosting gratis .{a}",
     "m.leet": "memakai angka/simbol untuk meniru nama '{m}'",
     "m.mirip": "namanya nyaris sama dengan '{m}'",
     "m.pancing": "memuat nama '{m}' dengan kata seperti login/verify",
@@ -256,6 +268,10 @@ const KAMUS = {
     "p.hapusCk": "Delete this cookie",
     "p.konfCk": "Delete cookie '{n}' from {s}? You may be logged out of that site.",
     "p.gagalHapusCk": "This cookie was not deleted (it may have changed, or it may be a partitioned cookie). The alert was not removed.",
+    "p.gagalHapusDom": "No cookies from this domain were deleted (they may already be gone or deletion failed).",
+    "p.extJudul": "Risky extension: {n} ({t})",
+    "p.bukaExt": "Open Extensions tab",
+    "p.tutup": "Dismiss",
     "p.percaya": "Trust this site",
     "p.perhatian": "WARNING: this domain looks suspicious",
     "p.meniru": " (imitating {x})",
@@ -274,6 +290,7 @@ const KAMUS = {
     "s.tanda": "Sign: {a}. Stores {n} cookies.",
     "s.hapus": "Delete",
     "s.konfCk": "Delete cookie '{n}'? You may be logged out of that site.",
+    "s.gagalHapusCk": "This cookie was not deleted (it may have changed, or it may be a partitioned cookie).",
     "s.kosong": "No suspicious domains or risky session cookies found.",
 
     // ----- Extensions -----
@@ -295,6 +312,11 @@ const KAMUS = {
     "e.semua": "can read and change cookies on ALL sites",
     "e.tertentu": "has cookie permission (for specific sites)",
     "e.lalulintas": "can see all web traffic, including cookies being sent",
+    "e.lalulintasTertentu": "can see web traffic (for specific sites)",
+    "e.debugger": "can control tabs through the debugger permission (including reading HttpOnly cookies and network traffic)",
+    "e.proxy": "can route all browser network traffic through a proxy",
+    "e.scripting": "can inject scripts into ALL websites",
+    "e.dnr": "can modify or redirect network requests on ALL sites (declarativeNetRequest)",
     "e.sideload": "installed by another program on your computer (not from the official store, not by you)",
     "e.admin": "installed through a system policy (registry/Group Policy), not by you",
     "e.native": "can communicate with programs on your computer (nativeMessaging)",
@@ -407,6 +429,7 @@ const KAMUS = {
     // ----- Allowlist -----
     "w.kosong": "No sites in the allowlist yet.",
     "w.format": "Invalid format. Valid example: github.com",
+    "w.terlaluUmum": "'{s}' is too broad for the allowlist because it covers too many sites. Enter a more specific site name.",
     "w.ditambah": "{s} added to the allowlist.",
     "w.keluarkan": "Remove",
 
@@ -418,6 +441,7 @@ const KAMUS = {
     "m.alamat": "contains the address '{s}' but does not belong to that site",
     "m.subdomain": "uses the name '{m}' as a subdomain of another domain",
     "m.akhiran": "uses the exact name '{m}' under the .{a} ending, which is often abused",
+    "m.hosting": "uses the exact name '{m}' on the free hosting service .{a}",
     "m.leet": "uses digits/symbols to imitate the name '{m}'",
     "m.mirip": "has a name almost identical to '{m}'",
     "m.pancing": "contains the name '{m}' with words like login/verify",

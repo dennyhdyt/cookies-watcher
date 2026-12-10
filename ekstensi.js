@@ -21,8 +21,9 @@ function hostMencakupSemuaSitus(host) {
 //   tinggi: true kalau risikonya tinggi
 function periksaEkstensi(info) {
   const izin = info.permissions || [];
-  const host = info.hostPermissions || [];
+  const host = (info.hostPermissions || []).filter((h) => typeof h === "string" && h.trim() !== "");
   const semuaSitus = hostMencakupSemuaSitus(host);
+  const adaHost = host.length > 0;
 
   const alasan = [];
   let tinggi = false;
@@ -43,17 +44,44 @@ function periksaEkstensi(info) {
     alasan.push(tr("e.native"));
   }
 
+  // Izin debugger memberi kendali penuh atas tab, termasuk membaca cookie HttpOnly dan jaringan.
+  if (izin.includes("debugger")) {
+    alasan.push(tr("e.debugger"));
+    tinggi = true;
+  }
+
+  // Izin proxy dapat mengarahkan seluruh lalu lintas jaringan browser ke server lain.
+  if (izin.includes("proxy")) {
+    alasan.push(tr("e.proxy"));
+    tinggi = true;
+  }
+
+  // Izin cookies tanpa host permission sama sekali tidak bisa membaca cookie situs mana pun.
   if (izin.includes("cookies")) {
     if (semuaSitus) {
       alasan.push(tr("e.semua"));
       tinggi = true;
-    } else {
+    } else if (adaHost) {
       alasan.push(tr("e.tertentu"));
     }
   }
 
-  if ((izin.includes("webRequest") || izin.includes("webRequestBlocking")) && semuaSitus) {
-    alasan.push(tr("e.lalulintas"));
+  if (izin.includes("webRequest") || izin.includes("webRequestBlocking")) {
+    if (semuaSitus) {
+      alasan.push(tr("e.lalulintas"));
+      tinggi = true;
+    } else if (adaHost) {
+      alasan.push(tr("e.lalulintasTertentu"));
+    }
+  }
+
+  if (izin.includes("scripting") && semuaSitus) {
+    alasan.push(tr("e.scripting"));
+    tinggi = true;
+  }
+
+  if ((izin.includes("declarativeNetRequest") || izin.includes("declarativeNetRequestWithHostAccess")) && semuaSitus) {
+    alasan.push(tr("e.dnr"));
     tinggi = true;
   }
 

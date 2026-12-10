@@ -648,12 +648,15 @@ async function ambilCookie(saring) {
 async function hapusCookie(cookie) {
   const protokol = cookie.secure ? "https://" : "http://";
   const url = protokol + bersihkanDomain(cookie.domain) + cookie.path;
-  const hasil = await chrome.cookies.remove({
+  const rincian = {
     url: url,
     name: cookie.nama || cookie.name,
     storeId: cookie.storeId,
-    partitionKey: cookie.partitionKey,
-  });
+  };
+  // Cookie dipartisi (CHIPS) hanya bisa dihapus kalau kuncinya ikut dikirim. Untuk cookie biasa
+  // (dan peringatan lama) field ini tidak dikirim sama sekali, supaya Chrome lama tidak menolaknya.
+  if (cookie.partitionKey) rincian.partitionKey = cookie.partitionKey;
+  const hasil = await chrome.cookies.remove(rincian);
   return hasil !== null;
 }
 

@@ -97,18 +97,35 @@ function tambahPeringatan(peringatan) {
   return navigator.locks.request("peringatan", () => catatPeringatan(peringatan));
 }
 
+// Situs tingkat atas dari kunci partisi (cookie CHIPS), atau "" kalau cookie tidak dipartisi.
+// Peringatan lama (tanpa partitionKey) sama dengan cookie tidak dipartisi.
+function situsPartisi(p) {
+  return p && p.partitionKey && typeof p.partitionKey.topLevelSite === "string" ? p.partitionKey.topLevelSite : "";
+}
+
+// Merapikan partitionKey bawaan Chrome ({ topLevelSite, hasCrossSiteAncestor }) sebelum disimpan.
+// Mengembalikan null kalau cookie tidak dipartisi, supaya tidak ada field kosong di peringatan.
+function rapikanPartitionKey(kunci) {
+  if (!kunci || typeof kunci !== "object" || typeof kunci.topLevelSite !== "string") return null;
+  const hasil = { topLevelSite: pangkasTeks(kunci.topLevelSite, 253) };
+  if (typeof kunci.hasCrossSiteAncestor === "boolean") hasil.hasCrossSiteAncestor = kunci.hasCrossSiteAncestor;
+  return hasil;
+}
+
 // Mengembalikan true kalau peringatan baru dicatat, false kalau sudah ada.
 async function catatPeringatan(peringatan) {
   const data = await chrome.storage.local.get("peringatan");
   const daftar = data.peringatan || [];
 
   // Cookie sesi yang sama dari situs yang sama tidak dicatat ulang dalam 10 menit.
+  // Cookie dipartisi dan tidak dipartisi dengan nama yang sama adalah dua cookie berbeda.
   if (peringatan.jenis === "sesi") {
     const baruSaja = daftar.some(
       (p) =>
         p.jenis === "sesi" &&
         p.situs === peringatan.situs &&
         p.nama === peringatan.nama &&
+        situsPartisi(p) === situsPartisi(peringatan) &&
         peringatan.waktu - (p.waktu || 0) < 10 * 60 * 1000
     );
     if (baruSaja) return false;
@@ -135,7 +152,7 @@ async function catatPeringatan(peringatan) {
 // Peringatan jenis "sesi": cookie sesi berubah padahal situsnya tidak dibuka.
 async function simpanPeringatan(cookie, situs) {
   await muatBahasa();
-  const baru = await tambahPeringatan({
+  const peringatan = {
     jenis: "sesi",
     waktu: Date.now(),
     situs: situs,
@@ -145,7 +162,11 @@ async function simpanPeringatan(cookie, situs) {
     secure: cookie.secure,
     storeId: pangkasTeks(cookie.storeId, 50),
     alasan: tr("b.sesi.alasan", { s: situs }),
-  });
+  };
+  // Cookie dipartisi (CHIPS): simpan kuncinya supaya tombol hapus bisa menargetkan cookie yang tepat.
+  const kunciPartisi = rapikanPartitionKey(cookie.partitionKey);
+  if (kunciPartisi) peringatan.partitionKey = kunciPartisi;
+  const baru = await tambahPeringatan(peringatan);
 
   if (baru) {
     kirimNotifikasi(

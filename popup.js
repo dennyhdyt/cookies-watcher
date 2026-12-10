@@ -142,7 +142,17 @@ async function tampilkanPeringatan() {
           tr("p.hapusCk"),
           async () => {
             if (!confirm(tr("p.konfCk", { n: p.nama, s: p.situs }))) return;
-            await hapusCookie(p);
+            let terhapus = false;
+            try {
+              terhapus = await hapusCookie(p);
+            } catch (e) {
+              terhapus = false;
+            }
+            // Peringatan hanya dibuang kalau cookie-nya benar-benar terhapus.
+            if (!terhapus) {
+              alert(tr("p.gagalHapusCk"));
+              return;
+            }
             await buangPeringatan(p);
           },
           true
@@ -180,8 +190,9 @@ async function buangPeringatan(p) {
   // kunci yang sama dengan background.js, supaya tidak menimpa peringatan yang baru masuk
   const sisa = await navigator.locks.request("peringatan", async () => {
     const data = await chrome.storage.local.get("peringatan");
+    const partisi = (x) => (x.partitionKey && x.partitionKey.topLevelSite) || "";
     const sisaDaftar = (data.peringatan || []).filter(
-      (x) => !(x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama)
+      (x) => !(x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama && partisi(x) === partisi(p))
     );
     await chrome.storage.local.set({ peringatan: sisaDaftar });
     return sisaDaftar;

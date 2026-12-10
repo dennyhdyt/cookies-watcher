@@ -59,7 +59,7 @@ Include the steps to reproduce the problem, the extension version, and the brows
 
 `node periksa-keamanan.js` checks rules 1 to 6 automatically. It catches obvious mistakes and dangerous
 changes, but it is not a guarantee. Read every change before committing. The checker itself is regression
-tested (`tests/uji_pemeriksa.js`, 70 cases), including attempts to slip past it: a root file whose name merely
+tested (`tests/uji_pemeriksa.js`, 74 cases), including attempts to slip past it: a root file whose name merely
 starts with `tests`, code placed after a block comment on the same line, and reading a cookie value through a
 renamed variable, bracket access, or destructuring. Session-cookie alerts store the partition key of
 partitioned (CHIPS) cookies so deletion targets the right cookie, and an alert is only cleared after a
@@ -151,7 +151,7 @@ Sertakan langkah untuk mengulang masalahnya, versi ekstensi, dan browser yang di
 
 `node periksa-keamanan.js` memeriksa aturan 1 sampai 6 secara otomatis. Alat itu menangkap kesalahan dan
 perubahan berbahaya yang jelas, tetapi bukan jaminan. Tetap baca setiap perubahan sebelum commit. Pemeriksa
-itu sendiri diuji regresi (`tests/uji_pemeriksa.js`, 70 kasus), termasuk usaha melewatinya: berkas di akar
+itu sendiri diuji regresi (`tests/uji_pemeriksa.js`, 74 kasus), termasuk usaha melewatinya: berkas di akar
 yang namanya hanya diawali `tests`, kode yang ditaruh setelah komentar blok di baris yang sama, dan membaca
 nilai cookie lewat variabel yang diganti nama, akses kurung siku, atau destructuring. Peringatan cookie sesi
 menyimpan kunci partisi cookie partitioned (CHIPS) supaya penghapusan menargetkan cookie yang tepat, dan

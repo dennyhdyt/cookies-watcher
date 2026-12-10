@@ -1,6 +1,6 @@
 # Pemantau Cookies (Cookie Watcher)
 
-Version 0.6.5 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
+Version 0.6.6 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
 
 Dikembangkan dengan bantuan Claude (Anthropic). Arah fitur, pengujian di Chrome dan Edge, dan keputusan akhir dari Denny Hidayat; sebagian besar kodenya ditulis Claude, dan riwayat commit menunjukkannya.
 Built with help from Claude (Anthropic). Feature direction, testing in Chrome and Edge, and final decisions are by Denny Hidayat; most of the code was written by Claude, and the commit history shows it.
@@ -14,11 +14,13 @@ A Chrome and Edge extension that helps limit account takeover with stolen login 
 cookies and warns you when something changes in a suspicious way. It can also clear the logins a browser leaves
 behind: when a tab closes, when the browser opens, or with an emergency button.
 
-New in 0.6.5: session-cookie alerts now remember the partition key of partitioned (CHIPS) cookies, so the
-"Delete this cookie" button targets the right cookie, and an alert is only cleared when the deletion really
-succeeded. The security checker was also hardened against its own bypasses (a `testsx.js` file in the root,
-code hiding after a block comment, and reading a cookie value through a renamed variable), with regression
-tests for each case.
+New in 0.6.6: the Content Security Policy now blocks network connections outright (`connect-src 'none'`),
+and the security checker requires it. Risky-extension alerts are recorded in the alert list (not just a
+notification) with their own notification quota, and detection covers more permissions (`debugger`,
+`proxy`, `scripting` and `declarativeNetRequest` with all sites, `webRequest` on specific sites).
+Lookalike domains on free hosting and two-letter TLDs are caught, the whitelist rejects overly broad
+entries, and several silent failures were fixed: auto-clean retries after an error, a tab that navigates
+away still cleans its protected site, and scan rows only disappear when deletion really succeeded.
 
 The limit up front: the extension only sees what happens inside the browser. It cannot see Windows programs, and
 it cannot help against malware on your computer or a hacked account. Deleting a cookie in your browser does not
@@ -180,11 +182,14 @@ Ekstensi Chrome dan Edge untuk membantu mengurangi pembajakan akun lewat cookie 
 memantau cookie sesi dan memberi peringatan kalau ada yang berubah secara mencurigakan. Ia juga bisa
 membersihkan login yang ditinggalkan browser: saat tab ditutup, saat browser dibuka, atau lewat tombol darurat.
 
-Baru di 0.6.5: peringatan cookie sesi sekarang mengingat kunci partisi cookie partitioned (CHIPS), jadi
-tombol "Hapus cookie ini" menargetkan cookie yang tepat, dan peringatan hanya dibuang kalau penghapusannya
-benar-benar berhasil. Pemeriksa keamanan juga diperkeras terhadap celahnya sendiri (berkas `testsx.js` di
-akar, kode yang bersembunyi setelah komentar blok, dan membaca nilai cookie lewat variabel yang diganti
-nama), lengkap dengan tes regresi untuk tiap kasus.
+Baru di 0.6.6: Content Security Policy sekarang memblokir koneksi jaringan secara langsung
+(`connect-src 'none'`), dan pemeriksa keamanan mewajibkannya. Peringatan ekstensi berisiko dicatat di
+daftar peringatan (bukan hanya notifikasi) dengan jatah notifikasi tersendiri, dan deteksinya mencakup
+lebih banyak izin (`debugger`, `proxy`, `scripting` dan `declarativeNetRequest` dengan semua situs,
+`webRequest` ke situs tertentu). Domain tiruan di hosting gratis dan TLD 2 huruf tertangkap, daftar
+putih menolak entri yang terlalu umum, dan beberapa kegagalan diam-diam diperbaiki: bersih otomatis
+mencoba lagi setelah error, tab yang pindah situs tetap membersihkan situs terlindunginya, dan baris
+scan hanya hilang kalau penghapusan benar-benar berhasil.
 
 Batasnya di depan: ekstensi hanya melihat apa yang terjadi di dalam browser. Ia tidak bisa melihat program
 Windows, dan tidak membantu melawan malware di komputer atau akun yang sudah dibobol. Menghapus cookie di browser

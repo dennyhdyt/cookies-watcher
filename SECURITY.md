@@ -24,7 +24,9 @@ Include the steps to reproduce the problem, the extension version, and the brows
 2. No network. There is no `fetch`, `XMLHttpRequest`, WebSocket, or tracking. All data is stored locally in the
    browser, and nothing is sent to any server.
 3. No outside code. There is no `eval`, inline code, or third-party library. The Content Security Policy (CSP)
-   in `manifest.json` allows nothing except `script-src 'self'`.
+   in `manifest.json` restricts scripts to the extension's own files (`script-src 'self'`), forbids objects,
+   and forbids form submission. Network calls are forbidden by the security checker (rule 2); the CSP does
+   not by itself block `fetch`.
 4. No entry points from outside. There are no message receivers, `externally_connectable`,
    `web_accessible_resources`, or `content_scripts`. Websites and other extensions have no path into this
    extension.
@@ -56,7 +58,12 @@ Include the steps to reproduce the problem, the extension version, and the brows
    exact commit hashes, and credentials are not kept after checkout.
 
 `node periksa-keamanan.js` checks rules 1 to 6 automatically. It catches obvious mistakes and dangerous
-changes, but it is not a guarantee. Read every change before committing.
+changes, but it is not a guarantee. Read every change before committing. The checker itself is regression
+tested (`tests/uji_pemeriksa.js`, 70 cases), including attempts to slip past it: a root file whose name merely
+starts with `tests`, code placed after a block comment on the same line, and reading a cookie value through a
+renamed variable, bracket access, or destructuring. Session-cookie alerts store the partition key of
+partitioned (CHIPS) cookies so deletion targets the right cookie, and an alert is only cleared after a
+deletion that actually succeeded.
 
 ### What this extension cannot protect against
 
@@ -109,7 +116,9 @@ Sertakan langkah untuk mengulang masalahnya, versi ekstensi, dan browser yang di
 2. Tidak ada jaringan. Tidak ada `fetch`, `XMLHttpRequest`, WebSocket, atau pelacakan. Semua data tersimpan lokal
    di browser, dan tidak ada yang dikirim ke server mana pun.
 3. Tidak ada kode dari luar. Tidak ada `eval`, kode inline, atau pustaka pihak ketiga. Kebijakan keamanan konten
-   (CSP) di `manifest.json` hanya mengizinkan `script-src 'self'`.
+   (CSP) di `manifest.json` membatasi script hanya dari berkas ekstensi sendiri (`script-src 'self'`), melarang
+   objek, dan melarang pengiriman form. Pemanggilan jaringan dilarang oleh pemeriksa keamanan (aturan 2); CSP
+   sendiri tidak memblokir `fetch`.
 4. Tidak ada pintu masuk dari luar. Tidak ada penerima pesan, `externally_connectable`,
    `web_accessible_resources`, atau `content_scripts`. Situs web dan ekstensi lain tidak punya jalur ke
    ekstensi ini.
@@ -141,7 +150,12 @@ Sertakan langkah untuk mengulang masalahnya, versi ekstensi, dan browser yang di
    commit persis, dan kredensial tidak disimpan setelah checkout.
 
 `node periksa-keamanan.js` memeriksa aturan 1 sampai 6 secara otomatis. Alat itu menangkap kesalahan dan
-perubahan berbahaya yang jelas, tetapi bukan jaminan. Tetap baca setiap perubahan sebelum commit.
+perubahan berbahaya yang jelas, tetapi bukan jaminan. Tetap baca setiap perubahan sebelum commit. Pemeriksa
+itu sendiri diuji regresi (`tests/uji_pemeriksa.js`, 70 kasus), termasuk usaha melewatinya: berkas di akar
+yang namanya hanya diawali `tests`, kode yang ditaruh setelah komentar blok di baris yang sama, dan membaca
+nilai cookie lewat variabel yang diganti nama, akses kurung siku, atau destructuring. Peringatan cookie sesi
+menyimpan kunci partisi cookie partitioned (CHIPS) supaya penghapusan menargetkan cookie yang tepat, dan
+peringatan hanya dibuang setelah penghapusan yang benar-benar berhasil.
 
 ### Yang tidak bisa dilindungi ekstensi ini
 

@@ -1,6 +1,6 @@
 # Pemantau Cookies (Cookie Watcher)
 
-Version 0.6.6 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
+Version 0.6.7 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
 
 Dikembangkan dengan bantuan Claude (Anthropic). Arah fitur, pengujian di Chrome dan Edge, dan keputusan akhir dari Denny Hidayat; sebagian besar kodenya ditulis Claude, dan riwayat commit menunjukkannya.
 Built with help from Claude (Anthropic). Feature direction, testing in Chrome and Edge, and final decisions are by Denny Hidayat; most of the code was written by Claude, and the commit history shows it.
@@ -14,13 +14,11 @@ A Chrome and Edge extension that helps limit account takeover with stolen login 
 cookies and warns you when something changes in a suspicious way. It can also clear the logins a browser leaves
 behind: when a tab closes, when the browser opens, or with an emergency button.
 
-New in 0.6.6: the Content Security Policy now blocks network connections outright (`connect-src 'none'`),
-and the security checker requires it. Risky-extension alerts are recorded in the alert list (not just a
-notification) with their own notification quota, and detection covers more permissions (`debugger`,
-`proxy`, `scripting` and `declarativeNetRequest` with all sites, `webRequest` on specific sites).
-Lookalike domains on free hosting and two-letter TLDs are caught, the whitelist rejects overly broad
-entries, and several silent failures were fixed: auto-clean retries after an error, a tab that navigates
-away still cleans its protected site, and scan rows only disappear when deletion really succeeded.
+New in 0.6.7: the popup status card now distinguishes "no data yet" from "safe", and third-party cookie
+and extension names are sanitised in notification text. The security checker also closes its remaining
+bypasses (unknown code/markup files, `node_modules` references, concatenated URLs, and image/tab
+exfiltration paths), cross-site embedded (CHIPS) cookies are quieter, extension alerts update when
+their risk rises, and developer-mode installs are flagged.
 
 The limit up front: the extension only sees what happens inside the browser. It cannot see Windows programs, and
 it cannot help against malware on your computer or a hacked account. Deleting a cookie in your browser does not
@@ -182,14 +180,11 @@ Ekstensi Chrome dan Edge untuk membantu mengurangi pembajakan akun lewat cookie 
 memantau cookie sesi dan memberi peringatan kalau ada yang berubah secara mencurigakan. Ia juga bisa
 membersihkan login yang ditinggalkan browser: saat tab ditutup, saat browser dibuka, atau lewat tombol darurat.
 
-Baru di 0.6.6: Content Security Policy sekarang memblokir koneksi jaringan secara langsung
-(`connect-src 'none'`), dan pemeriksa keamanan mewajibkannya. Peringatan ekstensi berisiko dicatat di
-daftar peringatan (bukan hanya notifikasi) dengan jatah notifikasi tersendiri, dan deteksinya mencakup
-lebih banyak izin (`debugger`, `proxy`, `scripting` dan `declarativeNetRequest` dengan semua situs,
-`webRequest` ke situs tertentu). Domain tiruan di hosting gratis dan TLD 2 huruf tertangkap, daftar
-putih menolak entri yang terlalu umum, dan beberapa kegagalan diam-diam diperbaiki: bersih otomatis
-mencoba lagi setelah error, tab yang pindah situs tetap membersihkan situs terlindunginya, dan baris
-scan hanya hilang kalau penghapusan benar-benar berhasil.
+Baru di 0.6.7: kartu status popup sekarang membedakan "belum ada data" dari "aman", dan nama cookie
+serta ekstensi pihak luar disanitasi di teks notifikasi. Pemeriksa keamanan juga menutup celah
+tersisanya (berkas kode/markup tak dikenal, rujukan `node_modules`, URL hasil penggabungan string, dan
+jalur eksfiltrasi gambar/tab), cookie embed lintas situs (CHIPS) lebih tenang, peringatan ekstensi
+diperbarui saat risikonya naik, dan pemasangan mode pengembang ditandai.
 
 Batasnya di depan: ekstensi hanya melihat apa yang terjadi di dalam browser. Ia tidak bisa melihat program
 Windows, dan tidak membantu melawan malware di komputer atau akun yang sudah dibobol. Menghapus cookie di browser

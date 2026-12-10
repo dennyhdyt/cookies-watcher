@@ -83,6 +83,53 @@ if (manifest) {
 
   const sw = manifest.background && manifest.background.service_worker;
   if (!sw || !fs.existsSync(path.join(FOLDER, sw))) gagal.push("service_worker tidak ditemukan: " + sw);
+  else if (path.extname(sw).toLowerCase() !== ".js") gagal.push("service_worker harus berkas .js: " + sw);
+
+  // Tidak ada bagian manifest.json yang boleh memuat berkas dari node_modules atau keluar folder proyek.
+  const periksaJalurManifest = (nilai, jalur) => {
+    if (typeof nilai === "string") {
+      if (/(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(nilai)) {
+        gagal.push("manifest.json merujuk ke node_modules (" + jalur + ": " + nilai + ")");
+      }
+      return;
+    }
+    if (Array.isArray(nilai)) {
+      nilai.forEach((v, idx) => periksaJalurManifest(v, jalur + "[" + idx + "]"));
+      return;
+    }
+    if (nilai && typeof nilai === "object") {
+      for (const k of Object.keys(nilai)) periksaJalurManifest(nilai[k], jalur ? jalur + "." + k : k);
+    }
+  };
+  periksaJalurManifest(manifest, "");
+
+  const popupDefault = manifest.action && manifest.action.default_popup;
+  if (popupDefault) {
+    const penuhPopup = path.resolve(FOLDER, popupDefault);
+    if (!penuhPopup.startsWith(FOLDER + path.sep) || !fs.existsSync(penuhPopup)) {
+      gagal.push("default_popup tidak valid atau tidak ditemukan: " + popupDefault);
+    } else if (path.extname(popupDefault).toLowerCase() !== ".html") {
+      gagal.push("default_popup harus berkas .html: " + popupDefault);
+    }
+  }
+  const daftarIkon = Object.assign(
+    {},
+    manifest.icons && typeof manifest.icons === "object" ? manifest.icons : {},
+    manifest.action && typeof manifest.action.default_icon === "object" ? manifest.action.default_icon : {}
+  );
+  if (manifest.action && typeof manifest.action.default_icon === "string") {
+    daftarIkon.default_icon = manifest.action.default_icon;
+  }
+  for (const ukuran of Object.keys(daftarIkon)) {
+    const jalurIkon = daftarIkon[ukuran];
+    if (typeof jalurIkon !== "string") continue;
+    const penuhIkon = path.resolve(FOLDER, jalurIkon);
+    if (!penuhIkon.startsWith(FOLDER + path.sep) || !fs.existsSync(penuhIkon)) {
+      gagal.push("ikon tidak ditemukan: " + jalurIkon);
+    } else if (path.extname(jalurIkon).toLowerCase() !== ".png") {
+      gagal.push("ikon harus berkas .png (bukan " + (path.extname(jalurIkon) || "tanpa ekstensi") + "): " + jalurIkon);
+    }
+  }
 }
 
 // ---------- 2. Isi berkas ----------
@@ -99,6 +146,27 @@ function kumpulkanBerkas(folder, hasil) {
 
 const EKSTENSI_AMAN = [".js", ".html", ".css", ".json", ".png", ".md"];
 const EKSTENSI_BERBAHAYA = [".exe", ".dll", ".wasm", ".node", ".so", ".dylib", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".msi", ".jar"];
+// Ekstensi berkas lain yang dapat memuat kode atau markup aktif: wajib gagal (bukan sekadar peringatan exit 0).
+const EKSTENSI_KODE_MARKUP_ASING = [
+  ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".es", ".es6", ".pac",
+  ".htm", ".xhtml", ".xht", ".shtml", ".mhtml", ".mht", ".hta",
+  ".svg", ".svgz", ".xml", ".xsl", ".xslt", ".rdf", ".mathml", ".swf",
+  ".sh", ".bash", ".zsh", ".py", ".rb", ".pl", ".php",
+];
+const BERKAS_KONFIG_AKAR = [".gitignore", ".gitattributes"];
+
+// Daftar tetap halaman keamanan resmi untuk tombol "Keluar dari semua perangkat" (satu-satunya tujuan navigasi luar yang sah).
+const TUJUAN_SAH = new Set([
+  "https://www.facebook.com/settings?tab=security",
+  "https://accountscenter.instagram.com/password_and_security/",
+  "https://myaccount.google.com/device-activity",
+  "https://x.com/settings/sessions",
+  "https://www.linkedin.com/psettings/sessions",
+  "https://github.com/settings/sessions",
+]);
+
+// Satu-satunya pemakaian localStorage yang sah di popup.js: mengingat tab popup aktif ("tabAktif").
+const IZIN_LOCALSTORAGE_POPUP = /\blocalStorage\s*\.\s*(?:getItem\s*\(\s*(["'])tabAktif\1\s*\)|setItem\s*\(\s*(["'])tabAktif\2\s*,\s*(?:tab\.id|(["'])[\w-]+\3)\s*\))/g;
 
 // Pola yang tidak boleh muncul di kode ekstensi: [pola, alasan].
 const POLA_JS = [
@@ -121,10 +189,8 @@ const POLA_JS = [
   [/\bchrome\.scripting\.(?!executeScript\b)\w+/, "chrome.scripting: hanya executeScript yang boleh dipakai"],
   [/\bfiles\s*:\s*\[/, "executeScript dengan berkas (files): hanya fungsi bawaan (func) yang boleh"],
   [/\bworld\s*:\s*["'`]MAIN["'`]/, "world MAIN: skrip tidak boleh berjalan di dunia halaman situs"],
-  [/(?<!Object\.keys\()\blocalStorage\b(?!\s*\.\s*removeItem\b|\s*:\s*true\b)/, "localStorage: hanya Object.keys(localStorage) dan localStorage.removeItem yang boleh dipakai (nilainya tidak boleh dibaca)", ["bahasa.js", "popup.js"]],
-  [/\bsessionStorage\b/, "sessionStorage tidak boleh dipakai", ["bahasa.js", "popup.js"]],
   [/\bchrome\.runtime\.(onMessage|onMessageExternal|onConnect|onConnectExternal|sendMessage|connect|sendNativeMessage)\b/, "pintu masuk atau pengiriman pesan antar-bagian"],
-  [/["'`]http:\/\/[a-z0-9]/i, "alamat http:// tanpa enkripsi"],
+  [/\bnew\s+(?:Worker|SharedWorker)\b/, "Worker tambahan tidak diizinkan"],
 ];
 
 // Membaca NILAI cookie. Diperiksa pada seluruh isi berkas (bukan per baris) supaya destructuring yang
@@ -266,29 +332,262 @@ function bersihkanBerkas(barisAsli, ext) {
   return bacaan.map((ambiguRegex) => {
     const keadaan = { blok: false, templat: false };
     const baris = barisAsli.map((b) => (ext === ".js" ? bersihkanBarisJs(b, keadaan, ambiguRegex) : bersihkanBarisHtml(b, keadaan)));
-    return { baris: baris, terbuka: keadaan.blok };
+    return { baris: baris, terbuka: keadaan.blok, ambiguRegex: ambiguRegex };
   });
 }
+
+// Memecah kode JS (yang komentar blok & baris penuhnya sudah dibersihkan) menjadi:
+//   - tanpaString: kode dengan isi literal string & regex dikosongkan menjadi spasi (panjang & nomor baris tetap sama),
+//     sedangkan ekspresi ${...} di dalam template literal tetap utuh agar kode tersembunyi tetap diperiksa.
+//   - daftarString: daftar token literal string/template { kutip, nilai, mentah, mulai, akhir, baris, adaEkspresi }.
+function analisisLiteralJs(utuh, ambiguRegex) {
+  const n = utuh.length;
+  let tanpaString = "";
+  let barisKini = 0;
+  let awalBaris = 0;
+  const daftarString = [];
+  const tumpukanTemplat = [];
+  let i = 0;
+
+  const spasiAtauBaris = (ch) => {
+    if (ch === "\n") {
+      barisKini++;
+      awalBaris = tanpaString.length + 1;
+      return "\n";
+    }
+    return " ";
+  };
+
+  const bacaIsiTemplat = (tok, mulaiBaru) => {
+    if (mulaiBaru) {
+      tanpaString += "`";
+      i++;
+    }
+    while (i < n) {
+      const e = utuh[i];
+      if (e === "\\") {
+        tanpaString += " ";
+        i++;
+        if (i < n) {
+          tok.mentah += "\\" + utuh[i];
+          tok.nilai += utuh[i];
+          tanpaString += spasiAtauBaris(utuh[i]);
+          i++;
+        }
+        continue;
+      }
+      if (e === "`") {
+        tanpaString += "`";
+        i++;
+        tok.akhir = i;
+        daftarString.push(tok);
+        return;
+      }
+      if (e === "$" && utuh[i + 1] === "{") {
+        tok.adaEkspresi = true;
+        tok.mentah += "${";
+        tanpaString += "  ";
+        i += 2;
+        tumpukanTemplat.push({ tok: tok, kurawal: 0 });
+        return;
+      }
+      tok.mentah += e;
+      tok.nilai += e;
+      tanpaString += spasiAtauBaris(e);
+      i++;
+    }
+    tok.akhir = i;
+    daftarString.push(tok);
+  };
+
+  while (i < n) {
+    const c = utuh[i];
+    const d = utuh[i + 1];
+
+    if (c === "\n") {
+      tanpaString += "\n";
+      barisKini++;
+      awalBaris = tanpaString.length;
+      i++;
+      continue;
+    }
+    // Komentar `//` di ujung baris kode: lewati sampai akhir baris agar tidak disangka pembuka regex/string.
+    if (c === "/" && d === "/") {
+      while (i < n && utuh[i] !== "\n") {
+        tanpaString += " ";
+        i++;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const mulai = i;
+      const barisMulai = barisKini;
+      let nilai = "";
+      let mentah = "";
+      tanpaString += c;
+      i++;
+      while (i < n) {
+        const e = utuh[i];
+        if (e === "\\") {
+          tanpaString += " ";
+          i++;
+          if (i < n) {
+            mentah += "\\" + utuh[i];
+            nilai += utuh[i];
+            tanpaString += spasiAtauBaris(utuh[i]);
+            i++;
+          }
+          continue;
+        }
+        if (e === c) {
+          tanpaString += c;
+          i++;
+          break;
+        }
+        if (e === "\n") break;
+        mentah += e;
+        nilai += e;
+        tanpaString += " ";
+        i++;
+      }
+      daftarString.push({
+        kutip: c,
+        nilai: nilai,
+        mentah: mentah,
+        mulai: mulai,
+        akhir: i,
+        baris: barisMulai,
+        adaEkspresi: false,
+      });
+      continue;
+    }
+    if (c === "`") {
+      const tok = {
+        kutip: "`",
+        nilai: "",
+        mentah: "",
+        mulai: i,
+        akhir: i + 1,
+        baris: barisKini,
+        adaEkspresi: false,
+      };
+      bacaIsiTemplat(tok, true);
+      continue;
+    }
+    if (tumpukanTemplat.length > 0) {
+      const atas = tumpukanTemplat[tumpukanTemplat.length - 1];
+      if (c === "{") {
+        atas.kurawal++;
+        tanpaString += "{";
+        i++;
+        continue;
+      }
+      if (c === "}") {
+        if (atas.kurawal === 0) {
+          tumpukanTemplat.pop();
+          atas.tok.mentah += "}";
+          tanpaString += " ";
+          i++;
+          bacaIsiTemplat(atas.tok, false);
+          continue;
+        }
+        atas.kurawal--;
+        tanpaString += "}";
+        i++;
+        continue;
+      }
+    }
+    if (c === "/" && awalRegex(tanpaString.slice(awalBaris), ambiguRegex)) {
+      tanpaString += "/";
+      i++;
+      let kelas = false;
+      while (i < n && utuh[i] !== "\n") {
+        const e = utuh[i++];
+        if (e === "\\" && i < n && utuh[i] !== "\n") {
+          tanpaString += "  ";
+          i++;
+          continue;
+        }
+        if (e === "[") kelas = true;
+        else if (e === "]") kelas = false;
+        else if (e === "/" && !kelas) {
+          tanpaString += "/";
+          break;
+        }
+        tanpaString += " ";
+      }
+      continue;
+    }
+    tanpaString += c;
+    i++;
+  }
+  return { tanpaString: tanpaString, daftarString: daftarString };
+}
+
+// Mengambil teks di dalam tanda kurung `(...)` yang seimbang mulai dari posisi `posBuka` (`utuh[posBuka] === "("`).
+function ambilIsiKurung(utuh, tanpaString, posBuka) {
+  let dalam = 1;
+  let k = posBuka + 1;
+  while (k < tanpaString.length && dalam > 0) {
+    if (tanpaString[k] === "(") dalam++;
+    else if (tanpaString[k] === ")") dalam--;
+    k++;
+  }
+  return dalam === 0 ? { isi: utuh.slice(posBuka + 1, k - 1), akhir: k } : null;
+}
+
+function barisDariIndeks(teks, idx) {
+  let b = 0;
+  for (let k = 0; k < idx && k < teks.length; k++) if (teks[k] === "\n") b++;
+  return b;
+}
+
+const POLA_SKEMA_URL = /(?:https?|wss?|ftp):\/\//i;
+const POLA_RUJUKAN_NODE_MODULES = /(?:^|["'`(\s./\\])node_modules(?:[\\/]|["'`)\s]|$)/i;
 
 const berkas = kumpulkanBerkas(FOLDER, []);
 let jumlahTautanHttps = 0;
 
 for (const penuh of berkas) {
-  const rel = path.relative(FOLDER, penuh);
+  const rel = path.relative(FOLDER, penuh).replace(/\\/g, "/");
   const ext = path.extname(penuh).toLowerCase();
+  const segmenAwal = rel.split("/")[0];
 
   if (EKSTENSI_BERBAHAYA.includes(ext)) {
     gagal.push(rel + ": jenis berkas berbahaya/tak terduga (" + ext + ")");
     continue;
   }
-  if (!EKSTENSI_AMAN.includes(ext) && rel !== ".gitignore") {
-    peringatan.push(rel + ": jenis berkas tak terduga (" + (ext || "tanpa ekstensi") + ")");
+  if (EKSTENSI_KODE_MARKUP_ASING.includes(ext)) {
+    gagal.push(rel + ": jenis berkas kode/markup tidak diizinkan (" + ext + ")");
     continue;
   }
-  if (ext !== ".js" && ext !== ".html") continue;
+  const berkasKonfigSah =
+    BERKAS_KONFIG_AKAR.includes(rel) ||
+    (segmenAwal === ".github" && (ext === ".yml" || ext === ".yaml"));
+  if (!EKSTENSI_AMAN.includes(ext) && !berkasKonfigSah) {
+    gagal.push(rel + ": jenis berkas tak terduga (" + (ext || "tanpa ekstensi") + ")");
+    continue;
+  }
+
   // Hanya folder tests/ di akar yang dilewati (segmen pertama persis "tests"); berkas seperti testsx.js tetap diperiksa.
-  const segmenAwal = rel.split(/[\\/]/)[0];
-  if (segmenAwal === "tests" || rel === path.basename(__filename) || rel === "buat-rilis.js") continue; // alat bantu, bukan bagian ekstensi
+  if (segmenAwal === "tests" || rel === path.basename(__filename) || rel === "buat-rilis.js") continue;
+
+  if (ext === ".css") {
+    const isiCssAsli = fs.readFileSync(penuh, "utf8");
+    const tanpaKomentarCss = isiCssAsli.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    tanpaKomentarCss.split("\n").forEach((barisCss, idxCss) => {
+      const lokCss = rel + ":" + (idxCss + 1);
+      if (POLA_RUJUKAN_NODE_MODULES.test(barisCss)) {
+        gagal.push(lokCss + "  merujuk ke folder node_modules\n      " + barisCss.trim().slice(0, 110));
+      }
+      if (/@import\b/i.test(barisCss) || /url\s*\(\s*["']?(?:https?:|\/\/|data:)/i.test(barisCss)) {
+        gagal.push(lokCss + "  @import atau sumber luar di CSS\n      " + barisCss.trim().slice(0, 110));
+      }
+    });
+    continue;
+  }
+
+  if (ext !== ".js" && ext !== ".html") continue;
 
   const barisAsli = fs.readFileSync(penuh, "utf8").split("\n");
   const bacaan = bersihkanBerkas(barisAsli, ext);
@@ -297,7 +596,8 @@ for (const penuh of berkas) {
     const kunci = lokasi + "|" + alasan;
     if (dilaporkan.has(kunci)) return;
     dilaporkan.add(kunci);
-    gagal.push(lokasi + "  " + alasan + "\n      " + barisAsli[i].trim().slice(0, 110));
+    const cuplikan = (barisAsli[i] || "").trim().slice(0, 110);
+    gagal.push(lokasi + "  " + alasan + "\n      " + cuplikan);
   };
   if (bacaan.some((b) => b.terbuka)) gagal.push(rel + "  komentar blok tidak ditutup: sisa berkas tidak bisa diperiksa");
 
@@ -311,39 +611,343 @@ for (const penuh of berkas) {
           if (kecuali && kecuali.includes(rel)) continue;
           if (pola.test(teks)) lapor(lokasi, alasan, i);
         }
-        // importScripts hanya boleh memuat berkas lokal, dan hanya di background.js
-        const m = teks.match(/importScripts\s*\(([^)]*)\)/);
-        if (m) {
-          const argumen = m[1].split(",").map((s) => s.trim()).filter(Boolean);
-          if (!argumen.every((a) => /^["'][\w.-]+\.js["']$/.test(a))) {
-            lapor(lokasi, "importScripts memuat sesuatu selain berkas .js lokal", i);
-          }
-        }
-        // Alamat https:// hanya boleh ada di umum.js (tujuan tombol "keluar dari semua perangkat")
-        if (/["'`]https:\/\/[a-z0-9]/i.test(teks)) {
-          if (rel === "umum.js") {
-            if (indeksBacaan === 0) jumlahTautanHttps++; // dihitung sekali, bukan per bacaan
-          } else lapor(lokasi, "alamat https:// di luar umum.js", i);
-        }
       } else {
+        if (POLA_RUJUKAN_NODE_MODULES.test(teks)) lapor(lokasi, "merujuk ke folder node_modules", i);
         if (/\son[a-z]+\s*=/i.test(teks)) lapor(lokasi, "atribut event inline (onclick dll.)", i);
         if (/<script(?![^>]*\ssrc=)/i.test(teks)) lapor(lokasi, "<script> inline", i);
         if (/(src|href)\s*=\s*["'](https?:)?\/\//i.test(teks)) lapor(lokasi, "sumber dari alamat luar", i);
         if (/<(iframe|object|embed|form)\b/i.test(teks)) lapor(lokasi, "elemen " + (teks.match(/<(iframe|object|embed|form)\b/i)[1]) + " tidak diharapkan", i);
+        if (/<meta[^>]*http-equiv/i.test(teks)) lapor(lokasi, "<meta http-equiv> tidak diizinkan", i);
         const s = teks.match(/<script[^>]*\ssrc=["']([^"']+)["']/i);
-        if (s && !fs.existsSync(path.join(path.dirname(penuh), s[1]))) lapor(lokasi, "skrip tidak ditemukan: " + s[1], i);
+        if (s) {
+          const penuhSkrip = path.resolve(path.dirname(penuh), s[1]);
+          if (
+            /(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(s[1]) ||
+            !penuhSkrip.startsWith(FOLDER + path.sep) ||
+            !fs.existsSync(penuhSkrip)
+          ) {
+            lapor(lokasi, "skrip tidak valid atau tidak ditemukan: " + s[1], i);
+          } else if (path.extname(s[1]).toLowerCase() !== ".js") {
+            lapor(lokasi, "skrip di HTML harus berkas .js lokal: " + s[1], i);
+          }
+        }
+        const tautCss = teks.match(/<(?:link|img)[^>]*\s(?:href|src)=["']([^"']+)["']/i);
+        if (tautCss && /(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(tautCss[1])) {
+          lapor(lokasi, "merujuk ke folder node_modules: " + tautCss[1], i);
+        }
       }
     });
 
-    // Nilai cookie: seluruh isi berkas sekaligus (bukan per baris).
-    if (ext === ".js") {
-      let utuh = bacaanIni.baris.join("\n");
-      if (IZIN_VALUE[rel]) utuh = utuh.replace(IZIN_VALUE[rel], (x) => " ".repeat(x.length));
+    if (ext !== ".js") {
+      // Tag HTML multi-baris yang merujuk ke node_modules atau sumber luar tetap harus tertangkap.
+      const utuhHtml = bacaanIni.baris.join("\n");
+      let hitHtml;
+      const reNodeHtml = /(?:src|href)\s*=\s*["']([^"']*node_modules[^"']*)["']/gi;
+      while ((hitHtml = reNodeHtml.exec(utuhHtml)) !== null) {
+        const i = barisDariIndeks(utuhHtml, hitHtml.index);
+        lapor(rel + ":" + (i + 1), "merujuk ke folder node_modules: " + hitHtml[1], i);
+      }
+      return;
+    }
+
+    // ---------- Pemeriksaan seluruh berkas JS (tahan pemecahan baris & penggabungan string) ----------
+    const utuh = bacaanIni.baris.join("\n");
+    const { tanpaString, daftarString } = analisisLiteralJs(utuh, bacaanIni.ambiguRegex);
+    const laporIdx = (idx, alasan) => {
+      const i = barisDariIndeks(utuh, idx);
+      lapor(rel + ":" + (i + 1), alasan, i);
+    };
+
+    // 1) Rujukan ke node_modules, import ES/dinamis, dan importScripts multi-baris.
+    for (const tok of daftarString) {
+      if (/(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(tok.nilai)) {
+        lapor(rel + ":" + (tok.baris + 1), "merujuk ke folder node_modules", tok.baris);
+      }
+    }
+    {
+      const reImpDinamis = /\bimport\s*\(|(?:^|[;\n])\s*import\s+(?:[\w*{]|["'`])/g;
+      let hit;
+      while ((hit = reImpDinamis.exec(tanpaString)) !== null) {
+        laporIdx(hit.index, "import modul ES/dinamis tidak diizinkan");
+      }
+      const reImpScripts = /\bimportScripts\s*\(/g;
+      while ((hit = reImpScripts.exec(tanpaString)) !== null) {
+        const kurung = ambilIsiKurung(utuh, tanpaString, hit.index + hit[0].length - 1);
+        if (!kurung) {
+          laporIdx(hit.index, "importScripts tidak tertutup");
+          continue;
+        }
+        const argumen = kurung.isi.split(",").map((s) => s.trim()).filter(Boolean);
+        const semuaSah =
+          rel === "background.js" &&
+          argumen.length > 0 &&
+          argumen.every((a) => {
+            if (!/^["'][\w.-]+\.js["']$/.test(a)) return false;
+            const namaBerkas = a.slice(1, -1);
+            return fs.existsSync(path.join(FOLDER, namaBerkas));
+          });
+        if (!semuaSah) {
+          laporIdx(hit.index, "importScripts memuat sesuatu selain berkas .js lokal di akar");
+        }
+      }
+    }
+
+    // 2) localStorage & sessionStorage:
+    //    - bahasa.js hanya boleh menyebut kata tersebut di dalam teks kamus (bukan sebagai kode).
+    //    - popup.js hanya boleh memanggil localStorage.getItem("tabAktif") dan localStorage.setItem("tabAktif", ...).
+    //    - berkas lain hanya boleh Object.keys(localStorage), localStorage.removeItem(...), dan { localStorage: true }.
+    {
+      const reSession = /\bsessionStorage\b/g;
+      let hit;
+      while ((hit = reSession.exec(tanpaString)) !== null) {
+        laporIdx(hit.index, "sessionStorage tidak boleh dipakai");
+      }
+      if (rel === "bahasa.js") {
+        const reLsBahasa = /\blocalStorage\b/g;
+        while ((hit = reLsBahasa.exec(tanpaString)) !== null) {
+          laporIdx(hit.index, "localStorage tidak boleh dipanggil sebagai kode di bahasa.js (nilainya tidak boleh dibaca)");
+        }
+      } else if (rel === "popup.js") {
+        let saringPopup = utuh.replace(IZIN_LOCALSTORAGE_POPUP, (x) => " ".repeat(x.length));
+        const { tanpaString: tanpaStringPopup } = analisisLiteralJs(saringPopup, bacaanIni.ambiguRegex);
+        const reLsPopup = /\blocalStorage\b/g;
+        while ((hit = reLsPopup.exec(tanpaStringPopup)) !== null) {
+          laporIdx(hit.index, "localStorage di popup.js hanya boleh getItem/setItem \"tabAktif\" (nilainya tidak boleh dibaca)");
+        }
+      } else {
+        const reLsUmum = /(?<!Object\.keys\(\s*)\blocalStorage\b(?!\s*\.\s*removeItem\b|\s*:\s*true\b)/g;
+        while ((hit = reLsUmum.exec(tanpaString)) !== null) {
+          laporIdx(
+            hit.index,
+            "localStorage: hanya Object.keys(localStorage) dan localStorage.removeItem yang boleh dipakai (nilainya tidak boleh dibaca)"
+          );
+        }
+      }
+    }
+
+    // 3) Jalur eksfiltrasi: new Image(), pengisian .src / setAttribute(src/href), location, chrome.tabs.create, window.open.
+    const posisiTautanSahLangsung = new Set();
+    {
+      let hit;
+      const reImg = /\bnew\s+(?:Image|Audio)\b|\bImage\s*\(/g;
+      while ((hit = reImg.exec(tanpaString)) !== null) {
+        laporIdx(hit.index, "new Image(): pemuatan sumber luar / jalur eksfiltrasi");
+      }
+      const reLok = /\blocation\s*\.\s*(?:href|assign|replace)\b|\b(?:window|document)\s*\.\s*location\s*=(?!=)/g;
+      while ((hit = reLok.exec(tanpaString)) !== null) {
+        laporIdx(hit.index, "pengalihan location tidak diizinkan");
+      }
+      const reSrcTitik = /\.\s*src\s*=(?!=)/g;
+      while ((hit = reSrcTitik.exec(tanpaString)) !== null) {
+        const ekor = utuh.slice(hit.index);
+        if (!/^\.\s*src\s*=\s*(["'])icon128\.png\1\s*(?:[;,)\n]|$)/.test(ekor)) {
+          laporIdx(hit.index, "pengisian .src ke alamat luar atau dinamis (jalur eksfiltrasi)");
+        }
+      }
+      const reSrcKurung = /\[\s*["'`]\s*["'`]\s*\]\s*=(?!=)/g;
+      while ((hit = reSrcKurung.exec(tanpaString)) !== null) {
+        if (/^\[\s*["'`]src["'`]\s*\]\s*=(?!=)/.test(utuh.slice(hit.index))) {
+          laporIdx(hit.index, "pengisian [\"src\"] (jalur eksfiltrasi)");
+        }
+      }
+      const reSetAttr = /\bsetAttribute\s*\(/g;
+      while ((hit = reSetAttr.exec(tanpaString)) !== null) {
+        const kurung = ambilIsiKurung(utuh, tanpaString, hit.index + hit[0].length - 1);
+        if (kurung && /^\s*["'`](?:src|href|action|formaction|data|poster)["'`]/i.test(kurung.isi)) {
+          laporIdx(hit.index, "setAttribute sumber/tautan luar tidak diizinkan");
+        }
+      }
+      const reTabLain = /\b(?:chrome\s*\.\s*)?windows\s*\.\s*create\s*\(|\b(?:chrome\s*\.\s*)?tabs\s*\.\s*update\s*\(/g;
+      while ((hit = reTabLain.exec(tanpaString)) !== null) {
+        laporIdx(hit.index, "membuka atau mengarahkan tab/jendela dengan API yang tidak diizinkan");
+      }
+
+      // Pastikan variabel `tautan` dan `halaman` di popup.js tidak diubah ke nilai di luar ambilHalamanSitus().
+      let tautanPopupMurni = false;
+      if (rel === "popup.js") {
+        const mutasiTautan = [];
+        const reTautan = /\btautan\b\s*(?:[+\-*/%|&^]?=(?!=))/g;
+        let mT;
+        while ((mT = reTautan.exec(tanpaString)) !== null) {
+          mutasiTautan.push(utuh.slice(mT.index).split(/[;\n]/)[0].trim());
+        }
+        const mutasiHalaman = /\bhalaman\s*(?:\.\s*\w+|\[\s*[^\]]+\])\s*=(?!=)/.test(tanpaString);
+        tautanPopupMurni =
+          !mutasiHalaman &&
+          mutasiTautan.length === 1 &&
+          /^tautan\s*=\s*mirip\s*\?\s*null\s*:\s*halaman\[p\.situs\]$/.test(mutasiTautan[0]);
+      }
+
+      const reTabsCreate = /\b(?:chrome\s*\.\s*)?tabs\s*\.\s*create\s*\(/g;
+      while ((hit = reTabsCreate.exec(tanpaString)) !== null) {
+        const posBuka = hit.index + hit[0].length - 1;
+        const kurung = ambilIsiKurung(utuh, tanpaString, posBuka);
+        const isi = kurung ? kurung.isi.trim() : "";
+        const cocokLiteral = isi.match(/^\{\s*url\s*:\s*(["'])(https:\/\/[^"']+)\1\s*,?\s*\}$/);
+        const bolehLiteral = !!(cocokLiteral && TUJUAN_SAH.has(cocokLiteral[2]));
+        const bolehTautanPopup = rel === "popup.js" && tautanPopupMurni && /^\{\s*url\s*:\s*tautan\s*,?\s*\}$/.test(isi);
+        const bolehHalamanBawaan =
+          !/\bHALAMAN_BAWAAN\s*(?:\.\s*\w+|\[\s*[^\]]+\])\s*=(?!=)/.test(tanpaString) &&
+          /^\{\s*url\s*:\s*HALAMAN_BAWAAN\s*\[[\w."']+\]\s*,?\s*\}$/.test(isi);
+        if (bolehLiteral) {
+          const idxUrl = utuh.indexOf(cocokLiteral[1] + cocokLiteral[2] + cocokLiteral[1], posBuka);
+          if (idxUrl >= 0) posisiTautanSahLangsung.add(idxUrl);
+        } else if (!bolehTautanPopup && !bolehHalamanBawaan) {
+          laporIdx(hit.index, "chrome.tabs.create ke alamat di luar daftar tujuan sah");
+        }
+      }
+
+      const reWinOpen = /(?:\b(?:window|self|globalThis|top|parent)\s*\.\s*open|(?<![.\w$])open)\s*\(/g;
+      while ((hit = reWinOpen.exec(tanpaString)) !== null) {
+        const posBuka = hit.index + hit[0].length - 1;
+        const kurung = ambilIsiKurung(utuh, tanpaString, posBuka);
+        const isi = kurung ? kurung.isi.trim() : "";
+        const cocokLiteral = isi.match(/^(["'])(https:\/\/[^"']+)\1(?:\s*,\s*(["'])(?:_blank|noopener|noreferrer|,|\s)*\3)?\s*,?\s*$/);
+        if (cocokLiteral && TUJUAN_SAH.has(cocokLiteral[2])) {
+          const idxUrl = utuh.indexOf(cocokLiteral[1] + cocokLiteral[2] + cocokLiteral[1], posBuka);
+          if (idxUrl >= 0) posisiTautanSahLangsung.add(idxUrl);
+        } else {
+          laporIdx(hit.index, "window.open ke alamat di luar daftar tujuan sah");
+        }
+      }
+
+      if (/\bHALAMAN_BAWAAN\s*(?:\.\s*\w+|\[\s*[^\]]+\])\s*=(?!=)|\bObject\.assign\s*\(\s*HALAMAN_BAWAAN\b/.test(tanpaString)) {
+        const mMut = tanpaString.match(/\bHALAMAN_BAWAAN\b/);
+        if (mMut) laporIdx(mMut.index, "mengubah daftar HALAMAN_BAWAAN tidak diizinkan");
+      }
+    }
+
+    // 4) Deteksi alamat URL literal maupun hasil penggabungan string ("https://" + x, "htt" + "ps://",
+    //    `https://${x}`, ["htt", "ps://"].join(""), "htt".concat("ps://"), dll.).
+    {
+      // Rangkaian literal string bersebelahan yang digabung lewat `+`, `.concat(...)`, atau `[...].join(...)`.
+      for (let sIdx = 0; sIdx < daftarString.length; sIdx++) {
+        let ujung = sIdx;
+        let gabung = daftarString[sIdx].nilai;
+        let jenisGabung = null;
+        while (ujung + 1 < daftarString.length) {
+          const sela = tanpaString.slice(daftarString[ujung].akhir, daftarString[ujung + 1].mulai);
+          if (/^[\s()]*\+[\s()]*$/.test(sela)) {
+            jenisGabung = jenisGabung || "+";
+            ujung++;
+            gabung += daftarString[ujung].nilai;
+          } else if (/^\s*\.concat\s*\(\s*$/.test(sela) || (jenisGabung === "concat" && /^\s*,\s*$/.test(sela))) {
+            jenisGabung = "concat";
+            ujung++;
+            gabung += daftarString[ujung].nilai;
+          } else if (/^\s*,\s*$/.test(sela)) {
+            const sebelumAwal = tanpaString.slice(Math.max(0, daftarString[sIdx].mulai - 20), daftarString[sIdx].mulai);
+            if (!/\[\s*$/.test(sebelumAwal)) break;
+            jenisGabung = "array";
+            ujung++;
+            gabung += "/" + daftarString[ujung].nilai;
+          } else {
+            break;
+          }
+        }
+        if (ujung > sIdx) {
+          let hasilRangkaian = gabung;
+          if (jenisGabung === "array") {
+            const ekorArr = utuh.slice(daftarString[ujung].akhir, daftarString[ujung].akhir + 40);
+            const mJoin = ekorArr.match(/^\s*,?\s*\]\s*\.\s*join\s*\(\s*(?:(["'])([^"']*)\1)?\s*\)/);
+            if (mJoin) {
+              const pemisah = mJoin[2] !== undefined ? mJoin[2] : ",";
+              hasilRangkaian = daftarString.slice(sIdx, ujung + 1).map((t) => t.nilai).join(pemisah);
+            } else {
+              hasilRangkaian = "";
+            }
+          }
+          if (POLA_SKEMA_URL.test(hasilRangkaian) || /^\/\/[a-z0-9]/i.test(hasilRangkaian)) {
+            lapor(rel + ":" + (daftarString[sIdx].baris + 1), "alamat URL hasil penggabungan string", daftarString[sIdx].baris);
+          }
+          sIdx = ujung;
+        }
+      }
+
+      // Satu-satunya `"https://"` dan `"http://"` polos yang sah: pembentuk kunci hapusCookie di umum.js.
+      const posisiProtokolHapus = new Set();
+      if (rel === "umum.js") {
+        const reHapus = /\bcookie\.secure\s*\?\s*"https:\/\/"\s*:\s*"http:\/\/"/g;
+        let mH;
+        while ((mH = reHapus.exec(utuh)) !== null) {
+          const idxHttps = utuh.indexOf('"https://"', mH.index);
+          const idxHttp = utuh.indexOf('"http://"', mH.index);
+          if (idxHttps >= 0) posisiProtokolHapus.add(idxHttps);
+          if (idxHttp >= 0) posisiProtokolHapus.add(idxHttp);
+        }
+      }
+
+      for (const tok of daftarString) {
+        if (posisiProtokolHapus.has(tok.mulai)) continue;
+
+        // Pengecualian pola izin host di ekstensi.js: h === "http://*/*" || h === "https://*/*".
+        if (rel === "ekstensi.js" && (tok.nilai === "http://*/*" || tok.nilai === "https://*/*")) {
+          const sebelumHost = tanpaString.slice(Math.max(0, tok.mulai - 15), tok.mulai);
+          const sesudahHost = tanpaString.slice(tok.akhir, Math.min(tanpaString.length, tok.akhir + 15));
+          if (/\bh\s*===\s*$/.test(sebelumHost) && !/^\s*(?:\+|\.concat\s*\()/.test(sesudahHost)) continue;
+        }
+
+        // Template literal dengan ${...} yang membentuk alamat URL.
+        if (tok.kutip === "`" && tok.adaEkspresi && (POLA_SKEMA_URL.test(tok.mentah) || /\$\{[\s\S]*?\}\s*:\s*\/\//.test(tok.mentah))) {
+          lapor(rel + ":" + (tok.baris + 1), "alamat URL hasil penggabungan/template string", tok.baris);
+          continue;
+        }
+
+        const sebelum = tanpaString.slice(Math.max(0, tok.mulai - 25), tok.mulai);
+        const sesudah = tanpaString.slice(tok.akhir, Math.min(tanpaString.length, tok.akhir + 25));
+        const digabung =
+          /(?:\+[\s()]*|\.concat\s*\(\s*)$/.test(sebelum) ||
+          /^[\s()]*(?:\+|\.concat\s*\()/.test(sesudah);
+
+        if (
+          digabung &&
+          (POLA_SKEMA_URL.test(tok.nilai) ||
+            /^:\/\/|^\/\/[a-z0-9]?/i.test(tok.nilai) ||
+            /^(?:https?|wss?|ftp):\/?$/i.test(tok.nilai))
+        ) {
+          lapor(rel + ":" + (tok.baris + 1), "alamat URL hasil penggabungan string", tok.baris);
+          continue;
+        }
+
+        if (/^http:\/\/.+/i.test(tok.nilai)) {
+          lapor(rel + ":" + (tok.baris + 1), "alamat http:// tanpa enkripsi", tok.baris);
+          continue;
+        }
+        if (/^(?:https?|wss?|ftp):\/\/$/i.test(tok.nilai)) {
+          lapor(rel + ":" + (tok.baris + 1), "awalan alamat URL hasil/untuk penggabungan string", tok.baris);
+          continue;
+        }
+        if (/^(?:wss?|ftp):\/\/.+/i.test(tok.nilai)) {
+          lapor(rel + ":" + (tok.baris + 1), "alamat jaringan luar (" + tok.nilai.split(":")[0] + "://)", tok.baris);
+          continue;
+        }
+        if (/^https:\/\/.+/i.test(tok.nilai)) {
+          if (rel === "umum.js" && TUJUAN_SAH.has(tok.nilai)) {
+            if (indeksBacaan === 0) jumlahTautanHttps++;
+          } else if (posisiTautanSahLangsung.has(tok.mulai)) {
+            if (indeksBacaan === 0) jumlahTautanHttps++;
+          } else if (rel !== "umum.js") {
+            lapor(rel + ":" + (tok.baris + 1), "alamat https:// di luar umum.js (bukan tujuan sah)", tok.baris);
+          } else {
+            lapor(rel + ":" + (tok.baris + 1), "alamat https:// tidak ada di daftar tujuan sah", tok.baris);
+          }
+          continue;
+        }
+        if (POLA_SKEMA_URL.test(tok.nilai)) {
+          lapor(rel + ":" + (tok.baris + 1), "memuat alamat URL luar di dalam string", tok.baris);
+        }
+      }
+    }
+
+    // 5) Nilai cookie: seluruh isi berkas sekaligus (bukan per baris).
+    {
+      let utuhNilai = utuh;
+      if (IZIN_VALUE[rel]) utuhNilai = utuhNilai.replace(IZIN_VALUE[rel], (x) => " ".repeat(x.length));
       for (const pola of POLA_NILAI_COOKIE) {
         const semua = new RegExp(pola.source, "g");
         let hit;
-        while ((hit = semua.exec(utuh)) !== null) {
-          const i = utuh.slice(0, hit.index).split("\n").length - 1;
+        while ((hit = semua.exec(utuhNilai)) !== null) {
+          const i = barisDariIndeks(utuhNilai, hit.index);
           lapor(rel + ":" + (i + 1), ALASAN_NILAI_COOKIE, i);
           if (hit[0] === "") semua.lastIndex++;
         }

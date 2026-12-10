@@ -1105,12 +1105,15 @@ document.getElementById("tombolDarurat").addEventListener("click", async () => {
 
 // ---------- Kartu status pemantauan ----------
 
-function barisStatus(baik, teks) {
+// keadaan: "ok" (hijau ✓), "belum" (abu-abu ○, belum ada data), atau "awas" (oranye !).
+function barisStatus(keadaan, teks) {
+  const tingkat = keadaan === true || keadaan === "ok" ? "ok" : keadaan === "belum" ? "belum" : "awas";
+  const ikon = tingkat === "ok" ? "✓" : tingkat === "belum" ? "○" : "!";
   const baris = document.createElement("div");
-  baris.className = "status-baris " + (baik ? "ok" : "awas");
+  baris.className = "status-baris " + tingkat;
   const tanda = document.createElement("span");
   tanda.className = "tanda";
-  tanda.textContent = baik ? "✓" : "!";
+  tanda.textContent = ikon;
   const isi = document.createElement("span");
   isi.textContent = teks;
   baris.append(tanda, isi);
@@ -1119,6 +1122,7 @@ function barisStatus(baik, teks) {
 
 async function tampilkanStatus() {
   const wadah = document.getElementById("barisStatus");
+  const kartu = wadah.closest ? wadah.closest("section.status") : wadah.parentElement;
   const sekarang = Date.now();
 
   const [dilihat, terdeteksi, daftarOto, izinNotif] = await Promise.all([
@@ -1128,28 +1132,36 @@ async function tampilkanStatus() {
     chrome.notifications.getPermissionLevel().catch(() => "granted"),
   ]);
 
+  const adaData = dilihat > 0;
+  if (kartu) {
+    kartu.className = "status " + (izinNotif === "denied" ? "awas" : adaData ? "ok" : "belum");
+  }
+
   wadah.textContent = "";
-  wadah.append(barisStatus(true, tr("status.aktif")));
+  wadah.append(barisStatus(adaData ? "ok" : "belum", adaData ? tr("status.aktif") : tr("status.belumData")));
   wadah.append(
-    barisStatus(
-      true,
-      dilihat ? tr("status.cookieDilihat", { w: waktuSingkat(dilihat, sekarang) }) : tr("status.cookieBelum")
-    )
+    adaData
+      ? barisStatus("ok", tr("status.cookieDilihat", { w: waktuSingkat(dilihat, sekarang) }))
+      : barisStatus("belum", tr("status.cookieBelum"))
   );
 
   const jumlahCookie = terdeteksi.reduce((total, x) => total + x.jumlah, 0);
-  wadah.append(barisStatus(true, tr("status.login", { n: jumlahCookie, m: terdeteksi.length })));
   wadah.append(
     barisStatus(
-      true,
-      daftarOto.length > 0 ? tr("status.oto", { k: daftarOto.length }) : tr("status.otoMati")
+      adaData || jumlahCookie > 0 ? "ok" : "belum",
+      tr("status.login", { n: jumlahCookie, m: terdeteksi.length })
     )
+  );
+  wadah.append(
+    daftarOto.length > 0
+      ? barisStatus("ok", tr("status.oto", { k: daftarOto.length }))
+      : barisStatus("belum", tr("status.otoMati"))
   );
 
   wadah.append(
     izinNotif === "denied"
-      ? barisStatus(false, tr("status.notifBlokir"))
-      : barisStatus(true, tr("status.notifOk"))
+      ? barisStatus("awas", tr("status.notifBlokir"))
+      : barisStatus("ok", tr("status.notifOk"))
   );
 }
 

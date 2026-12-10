@@ -27,7 +27,8 @@ cek('webRequest tanpa host permission: tidak ditandai', p({ permissions: ['webRe
 cek('sideload: tinggi', (() => { const h = p({ installType: 'sideload' }); return h.tinggi && /program lain/.test(h.alasan[0]); })());
 cek('admin/kebijakan: tinggi', (() => { const h = p({ installType: 'admin' }); return h.tinggi && /kebijakan/.test(h.alasan[0]); })());
 cek('nativeMessaging: sedang', (() => { const h = p({ permissions: ['nativeMessaging'] }); return h.alasan.length === 1 && !h.tinggi && /nativeMessaging/.test(h.alasan[0]); })());
-cek('development (unpacked sendiri): tidak ditandai sendirian', p({ installType: 'development' }).alasan.length === 0);
+cek('development (Load unpacked): ditandai sebagai risiko sedang', (() => { const h = p({ installType: 'development' }); return h.alasan.length === 1 && !h.tinggi && /pengembang|unpacked/i.test(h.alasan[0]); })());
+cek('development + cookies semua situs: 2 alasan & risiko tinggi', (() => { const h = p({ installType: 'development', permissions: ['cookies'], hostPermissions: ['<all_urls>'] }); return h.alasan.length === 2 && h.tinggi; })());
 cek('other: tidak ditandai', p({ installType: 'other' }).alasan.length === 0);
 cek('gabungan: sideload + native + cookies semua = 3 alasan', (() => { const h = p({ installType: 'sideload', permissions: ['nativeMessaging', 'cookies'], hostPermissions: ['*://*/*'] }); return h.alasan.length === 3 && h.tinggi; })());
 cek('ekstensi ini sendiri dan yang nonaktif tidak diperiksa', !ctx.B({ type: 'extension', enabled: true, id: 'diri' }) && !ctx.B({ type: 'extension', enabled: false, id: 'x' }) && ctx.B({ type: 'extension', enabled: true, id: 'x' }));

@@ -30,13 +30,16 @@ function periksaEkstensi(info) {
 
   // Cara ekstensi masuk ke browser. "sideload" = dipasang oleh program lain di komputer
   // (lewat berkas/registry, bukan dari toko resmi); "admin" = dipasang lewat kebijakan
-  // sistem (Group Policy/registry di Windows). Keduanya bukan pilihanmu sendiri.
+  // sistem (Group Policy/registry di Windows); "development" = dimuat tanpa paket dalam
+  // mode pengembang (Load unpacked, tidak melewati pemeriksaan toko resmi).
   if (info.installType === "sideload") {
     alasan.push(tr("e.sideload"));
     tinggi = true;
   } else if (info.installType === "admin") {
     alasan.push(tr("e.admin"));
     tinggi = true;
+  } else if (info.installType === "development") {
+    alasan.push(tr("e.development"));
   }
 
   // Ekstensi yang bisa bicara dengan program di komputer (jembatan ke aplikasi desktop).

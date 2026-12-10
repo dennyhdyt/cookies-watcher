@@ -220,10 +220,16 @@ async function catatPeringatan(peringatan) {
     if (sudahAda) return false;
   }
 
-  // Satu ekstensi berisiko cukup satu peringatan per id ekstensi selama belum dibersihkan.
+  // Satu ekstensi berisiko cukup satu peringatan per id ekstensi selama alasan & tingkat risikonya sama.
+  // Kalau izin/host permission berubah saat ekstensi diperbarui atau diaktifkan ulang (mis. risiko naik
+  // dari sedang ke tinggi), perbarui catatan peringatan dan izinkan notifikasi baru.
   if (peringatan.jenis === "ekstensi") {
-    const sudahAda = daftar.some((p) => p.jenis === "ekstensi" && p.idEkstensi === peringatan.idEkstensi);
-    if (sudahAda) return false;
+    const idxLama = daftar.findIndex((p) => p.jenis === "ekstensi" && p.idEkstensi === peringatan.idEkstensi);
+    if (idxLama >= 0) {
+      const lama = daftar[idxLama];
+      if (lama.alasan === peringatan.alasan && !!lama.tinggi === !!peringatan.tinggi) return false;
+      daftar.splice(idxLama, 1);
+    }
   }
 
   daftar.unshift(peringatan);
@@ -258,8 +264,8 @@ async function simpanPeringatan(cookie, situs) {
 
   if (baru) {
     await kirimNotifikasi(
-      tr("b.sesi.judul", { s: situs }),
-      tr("b.sesi.isi", { n: pangkasTeks(cookie.name, 200) }),
+      tr("b.sesi.judul", { s: bersihkanTeksNotifikasi(situs, 80) }),
+      tr("b.sesi.isi", { n: kutipNotifikasi(cookie.name) }),
       "sesi"
     );
   }
@@ -284,7 +290,7 @@ async function simpanPeringatanDomain(cookie, mirip) {
 
   if (baru) {
     await kirimNotifikasi(
-      tr("p.domCuriga", { d: domain }),
+      tr("p.domCuriga", { d: bersihkanTeksNotifikasi(domain, 80) }),
       tr("b.dom.isi", { a: mirip.alasan }),
       "domain-mirip"
     );
@@ -292,6 +298,22 @@ async function simpanPeringatanDomain(cookie, mirip) {
 }
 
 // ---------- Pemantauan cookies ----------
+
+// Apakah cookie ini dipartisi (CHIPS) di bawah situs tingkat atas yang berbeda (embed pihak ketiga)?
+// Cookie embed lintas situs terisolasi pada situs penyemat dan tidak dipakai sebagai sesi utama situs ini.
+function partisiLintasSitus(cookie, situs) {
+  const kunci = cookie && cookie.partitionKey;
+  if (!kunci) return false;
+  if (typeof kunci === "object" && kunci.hasCrossSiteAncestor === true) return true;
+  const asal = typeof kunci === "string" ? kunci : typeof kunci.topLevelSite === "string" ? kunci.topLevelSite : "";
+  if (!asal) return false;
+  try {
+    const host = new URL(asal).hostname;
+    return !!host && !cocokDomain(host, situs);
+  } catch (e) {
+    return !cocokDomain(asal, situs);
+  }
+}
 
 // Ini bagian utama: dipanggil setiap kali ada cookie yang berubah di browser.
 async function tanganiPerubahanCookie(info) {
@@ -320,6 +342,10 @@ async function tanganiPerubahanCookie(info) {
 
     const namaSesi = namaSesiUntuk(situs, pengaturanNama);
     if (!namaSesi.includes(cookie.name.toLowerCase())) return;
+
+    // Cookie dipartisi dari embed lintas situs (CHIPS) berubah tanpa interaksi pengguna di situs tersebut
+    // dan tidak memengaruhi sesi halaman utama, sehingga diredam agar tidak memicu peringatan palsu.
+    if (partisiLintasSitus(cookie, situs)) return;
 
     // Kalau kamu sedang membuka situs itu, perubahan cookie wajar (misalnya login).
     if (await adaTabTerbuka(situs)) return;
@@ -362,7 +388,7 @@ async function periksaEkstensiBaru(info) {
     if (baru) {
       await kirimNotifikasi(
         hasil.tinggi ? tr("b.ext.tinggi") : tr("b.ext.sedang"),
-        tr("b.ext.isi", { n: nama, a: alasanTeks }),
+        tr("b.ext.isi", { n: kutipNotifikasi(info.name || info.id), a: alasanTeks }),
         "ekstensi"
       );
     }
@@ -374,10 +400,16 @@ async function periksaEkstensiBaru(info) {
 // Izin "management" bersifat opsional. Kalau belum diberikan, chrome.management
 // tidak ada, jadi pendengarnya hanya dipasang kalau tersedia. Fungsi ini aman
 // dipanggil berulang kali (pendengar yang sama tidak terpasang dua kali).
+function pasangSatuPendengar(event, fn) {
+  if (!event || typeof event.addListener !== "function") return;
+  if (typeof event.hasListener === "function" && event.hasListener(fn)) return;
+  event.addListener(fn);
+}
+
 function pasangPendengarEkstensi() {
-  if (!chrome.management || !chrome.management.onInstalled) return;
-  chrome.management.onInstalled.addListener(periksaEkstensiBaru);
-  chrome.management.onEnabled.addListener(periksaEkstensiBaru);
+  if (!chrome.management) return;
+  pasangSatuPendengar(chrome.management.onInstalled, periksaEkstensiBaru);
+  pasangSatuPendengar(chrome.management.onEnabled, periksaEkstensiBaru);
 }
 
 pasangPendengarEkstensi();

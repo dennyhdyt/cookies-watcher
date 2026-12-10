@@ -98,6 +98,7 @@ const KAMUS = {
     "e.dnr": "bisa mengubah atau mengalihkan permintaan jaringan di SEMUA situs (declarativeNetRequest)",
     "e.sideload": "dipasang oleh program lain di komputermu (bukan dari toko resmi, bukan lewat kamu)",
     "e.admin": "dipasang lewat kebijakan sistem (registry/Group Policy), bukan olehmu",
+    "e.development": "dimuat dalam mode pengembang (Load unpacked, tidak melewati pemeriksaan toko resmi)",
     "e.native": "bisa berkomunikasi dengan program di komputermu (nativeMessaging)",
 
     // ----- Login, pengingat, notifikasi -----
@@ -110,6 +111,7 @@ const KAMUS = {
     "waktu.jam": "{n} jam lalu",
     "status.judul": "Status pemantauan",
     "status.aktif": "Pemantauan aktif",
+    "status.belumData": "Pemantauan aktif (belum ada data cookie)",
     "status.cookieDilihat": "Terakhir melihat perubahan cookie: {w}",
     "status.cookieBelum": "Belum ada perubahan cookie yang terlihat sejak ekstensi dimulai. Itu wajar kalau tidak ada situs yang mengubah cookie.",
     "status.login": "Cookie login terdeteksi: {n} di {m} situs",
@@ -229,7 +231,7 @@ const KAMUS = {
     // ----- Notifikasi dan peringatan dari latar belakang (background.js) -----
     "b.sesi.alasan": "Cookie sesi berubah padahal kamu tidak sedang membuka {s}",
     "b.sesi.judul": "Cookie mencurigakan: {s}",
-    "b.sesi.isi": "Cookie sesi '{n}' berubah tanpa kamu membuka situs ini. Buka ekstensi untuk memeriksa.",
+    "b.sesi.isi": "Cookie sesi {n} berubah tanpa kamu membuka situs ini. Buka ekstensi untuk memeriksa.",
     "b.dom.alasan": "Domain ini {a} (kemungkinan situs tiruan)",
     "b.dom.isi": "Domain ini {a} dan baru menyimpan cookie. Buka ekstensi untuk memeriksa.",
     "b.ext.tinggi": "Ekstensi berisiko tinggi terdeteksi",
@@ -319,6 +321,7 @@ const KAMUS = {
     "e.dnr": "can modify or redirect network requests on ALL sites (declarativeNetRequest)",
     "e.sideload": "installed by another program on your computer (not from the official store, not by you)",
     "e.admin": "installed through a system policy (registry/Group Policy), not by you",
+    "e.development": "loaded in developer mode (unpacked, not reviewed by the official store)",
     "e.native": "can communicate with programs on your computer (nativeMessaging)",
 
     // ----- Login, reminders, notifications -----
@@ -331,6 +334,7 @@ const KAMUS = {
     "waktu.jam": "{n} h ago",
     "status.judul": "Monitoring status",
     "status.aktif": "Monitoring is on",
+    "status.belumData": "Monitoring is on (no cookie data yet)",
     "status.cookieDilihat": "Last cookie change seen: {w}",
     "status.cookieBelum": "No cookie change seen since the extension started. That is normal if no site changed a cookie.",
     "status.login": "Login cookies detected: {n} across {m} site(s)",
@@ -450,7 +454,7 @@ const KAMUS = {
     // ----- Notifications and alerts from the background script (background.js) -----
     "b.sesi.alasan": "Session cookie changed while you did not have {s} open",
     "b.sesi.judul": "Suspicious cookie: {s}",
-    "b.sesi.isi": "Session cookie '{n}' changed without you having this site open. Open the extension to check.",
+    "b.sesi.isi": "Session cookie {n} changed without you having this site open. Open the extension to check.",
     "b.dom.alasan": "This domain {a} (possibly a fake site)",
     "b.dom.isi": "This domain {a} and just stored a cookie. Open the extension to check.",
     "b.ext.tinggi": "High-risk extension detected",

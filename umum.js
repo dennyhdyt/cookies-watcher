@@ -517,6 +517,29 @@ function pangkasTeks(teks, maks) {
   return String(teks).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, maks);
 }
 
+// Karakter kontrol (C0, DEL, C1), pemisah baris Unicode, dan karakter pengarah teks (bidi)
+// yang dapat dipakai pihak luar untuk memalsukan tampilan teks notifikasi.
+const POLA_KARAKTER_NOTIF_TERLARANG = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+
+// Membersihkan teks pihak luar untuk notifikasi: membuang karakter kontrol, baris baru,
+// dan karakter pengarah teks (bidi), merapatkan spasi, serta membatasi panjangnya.
+function bersihkanTeksNotifikasi(teks, maks = 60) {
+  if (teks === null || teks === undefined) return "";
+  const batas = typeof maks === "number" && maks > 0 ? Math.floor(maks) : 60;
+  const bersih = String(teks).replace(POLA_KARAKTER_NOTIF_TERLARANG, "").replace(/\s+/g, " ").trim();
+  const huruf = Array.from(bersih);
+  if (huruf.length <= batas) return bersih;
+  return huruf.slice(0, batas).join("") + "…";
+}
+
+// Menyiapkan nama pihak luar (cookie/ekstensi) di dalam teks notifikasi: dibersihkan, tanda kutip
+// ganda di dalam teks diganti kutip tunggal agar tidak keluar dari pengutip, dibatasi panjangnya,
+// lalu diberi tanda kutip ganda yang jelas.
+function kutipNotifikasi(teks, maks = 50) {
+  const isi = bersihkanTeksNotifikasi(teks, maks).replace(/["\u201c\u201d\u00ab\u00bb]/g, "'");
+  return '"' + isi + '"';
+}
+
 function rapikanPengaturanSitus(mentah) {
   const hasil = {};
   if (!mentah || typeof mentah !== "object" || Array.isArray(mentah)) return hasil;

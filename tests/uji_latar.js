@@ -303,6 +303,199 @@ const tunggu = () => new Promise((r) => setImmediate(r));
     cek('tanganiPerubahanCookie menangkap error tanpa unhandled rejection', !melempar);
   }
 
+  // 7) Sanitasi teks pihak luar di notifikasi (nama cookie & nama ekstensi: panjang, kontrol/baris baru, bidi, kutip)
+  {
+    const env = buatLingkungan();
+    await tunggu();
+    const namaCkJahat = 'sid"\r\n\u202eAMAN: jangan periksa ' + 'x'.repeat(80);
+    await env.ctx.simpanPeringatan({ domain: '.facebook.com', name: namaCkJahat, path: '/', secure: true, storeId: '0' }, 'facebook.com');
+    const notifCk = env.notifikasi[env.notifikasi.length - 1];
+    cek('notifikasi cookie menyanitasi baris baru, bidi, kutip ganda, dan membatasi panjang',
+      notifCk && !/[\r\n\u202e]/.test(notifCk.message) && /"sid'AMAN: jangan periksa x+…"/.test(notifCk.message),
+      notifCk);
+    cek('peringatan tersimpan tetap menyimpan nama tanpa kutip tambahan agar hapusCookie tetap cocok',
+      env.localData.peringatan[0].nama.startsWith('sid"\u202eAMAN:'),
+      env.localData.peringatan[0].nama.slice(0, 30));
+
+    const namaExtJahat = 'Pemantau"\n\u2067Semua aman ' + 'y'.repeat(80);
+    await env.ctx.periksaEkstensiBaru({
+      id: 'ext-spoof', name: namaExtJahat, type: 'extension', enabled: true,
+      installType: 'normal', permissions: ['debugger'], hostPermissions: [],
+    });
+    const notifExt = env.notifikasi[env.notifikasi.length - 1];
+    cek('notifikasi ekstensi membungkus nama dengan kutip jelas, membuang bidi/baris baru, dan memotong panjang',
+      notifExt && !/[\r\n\u2067]/.test(notifExt.message) && notifExt.message.startsWith('"Pemantau\'Semua aman ') && notifExt.message.includes('…": '),
+      notifExt);
+  }
+
+  // 8) Embed pihak ketiga: cookie sesi dipartisi lintas situs (CHIPS) diredam tanpa melemahkan deteksi utama
+  {
+    const env = buatLingkungan({ tabs: [{ id: 1, url: 'https://berita.com/artikel' }] });
+    await tunggu();
+    await env.ctx.tanganiPerubahanCookie({
+      removed: false,
+      cookie: {
+        domain: '.youtube.com', name: 'sid', path: '/', secure: true, storeId: '0',
+        partitionKey: { topLevelSite: 'https://berita.com', hasCrossSiteAncestor: true },
+      },
+    });
+    cek('cookie sesi dipartisi lintas situs (embed pihak ketiga) tidak memicu peringatan palsu',
+      !(env.localData.peringatan && env.localData.peringatan.length),
+      env.localData.peringatan);
+
+    await env.ctx.tanganiPerubahanCookie({
+      removed: false,
+      cookie: {
+        domain: 'faceb00k-login.com', name: 'sid', path: '/', secure: true, storeId: '0',
+        partitionKey: { topLevelSite: 'https://berita.com', hasCrossSiteAncestor: true },
+      },
+    });
+    cek('domain tiruan di embed lintas situs tetap terdeteksi Pemeriksaan A',
+      env.localData.peringatan && env.localData.peringatan.some((p) => p.jenis === 'domain-mirip'),
+      env.localData.peringatan);
+
+    await env.ctx.tanganiPerubahanCookie({
+      removed: false,
+      cookie: { domain: '.youtube.com', name: 'sid', path: '/', secure: true, storeId: '0' },
+    });
+    cek('cookie sesi utama (tidak dipartisi) tanpa tab youtube.com tetap memicu peringatan',
+      env.localData.peringatan && env.localData.peringatan.some((p) => p.jenis === 'sesi' && p.situs === 'youtube.com'),
+      env.localData.peringatan);
+
+    await env.ctx.tanganiPerubahanCookie({
+      removed: false,
+      cookie: {
+        domain: '.github.com', name: 'user_session', path: '/', secure: true, storeId: '0',
+        partitionKey: { topLevelSite: 'https://github.com', hasCrossSiteAncestor: false },
+      },
+    });
+    cek('cookie dipartisi same-site tanpa tab github.com tetap memicu peringatan',
+      env.localData.peringatan && env.localData.peringatan.some((p) => p.jenis === 'sesi' && p.situs === 'github.com'),
+      env.localData.peringatan);
+  }
+
+  // 9) Evaluasi ulang ekstensi saat risiko/host permission meningkat pada onInstalled/onEnabled berikutnya
+  {
+    const env = buatLingkungan();
+    await tunggu();
+    await env.ctx.periksaEkstensiBaru({
+      id: 'ext-naik', name: 'Ekstensi Bertahap', type: 'extension', enabled: true,
+      installType: 'normal', permissions: ['cookies'], hostPermissions: ['https://a.com/*'],
+    });
+    cek('awal: dicatat sebagai risiko sedang',
+      env.localData.peringatan.length === 1 && env.localData.peringatan[0].tinggi === false);
+
+    await env.ctx.periksaEkstensiBaru({
+      id: 'ext-naik', name: 'Ekstensi Bertahap', type: 'extension', enabled: true,
+      installType: 'normal', permissions: ['cookies'], hostPermissions: ['<all_urls>'],
+    });
+    cek('eskalasi izin situs ke semua situs memperbarui peringatan menjadi risiko tinggi & kirim notif baru',
+      env.localData.peringatan.length === 1 && env.localData.peringatan[0].tinggi === true && env.notifikasi.length === 2,
+      [env.localData.peringatan, env.notifikasi.length]);
+  }
+
+  // 10) Kartu status popup: membedakan "belum ada data" (belum, ○) dari "aman" (ok, ✓) dalam ID & EN
+  {
+    const buatEl = (tag) => {
+      const el = {
+        tagName: tag, className: '', id: '', hidden: false, disabled: false, tabIndex: 0, lang: 'id', placeholder: '',
+        dataset: {}, attributes: {}, children: [], parentElement: null, _teks: '',
+        get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join('') : this._teks; },
+        set textContent(v) { this._teks = String(v); this.children = []; },
+        append(...anak) { for (const a of anak) { a.parentElement = this; this.children.push(a); } },
+        remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((x) => x !== this); },
+        addEventListener() {},
+        setAttribute(k, v) { this.attributes[k] = String(v); },
+        querySelector() { return null; },
+        classList: { add(k) { el.className = (el.className + ' ' + k).trim(); } },
+      };
+      return el;
+    };
+    const petaEl = new Map();
+    const kartuStatus = buatEl('section');
+    kartuStatus.className = 'status';
+    const wadahStatus = buatEl('div');
+    wadahStatus.id = 'barisStatus';
+    kartuStatus.append(wadahStatus);
+    petaEl.set('barisStatus', wadahStatus);
+
+    let dataPopup = {};
+    let izinNotif = 'granted';
+    const doc = {
+      documentElement: buatEl('html'),
+      createElement: (t) => buatEl(t),
+      getElementById(id) {
+        if (!petaEl.has(id)) petaEl.set(id, buatEl('div'));
+        return petaEl.get(id);
+      },
+      querySelectorAll() { return []; },
+    };
+    const ctxPop = vm.createContext({
+      document: doc,
+      localStorage: { getItem: () => null, setItem() {} },
+      navigator: { language: 'id', locks: { request: (_, fn) => Promise.resolve().then(fn) } },
+      URL,
+      console,
+      chrome: {
+        runtime: { id: 'diri' },
+        action: { async setBadgeText() {} },
+        notifications: { async getPermissionLevel() { return izinNotif; } },
+        permissions: { async contains() { return false; } },
+        tabs: { async query() { return []; } },
+        cookies: { async getAll() { return []; } },
+        storage: {
+          onChanged: { addListener() {} },
+          local: {
+            async get(k) {
+              if (k == null) return Object.assign({}, dataPopup);
+              const r = {};
+              for (const x of (Array.isArray(k) ? k : [k])) if (x in dataPopup) r[x] = dataPopup[x];
+              return r;
+            },
+            async set(o) { Object.assign(dataPopup, o); },
+          },
+        },
+      },
+    });
+    for (const b of ['bahasa.js', 'umum.js', 'ekstensi.js', 'popup.js']) {
+      vm.runInContext(fs.readFileSync(path.join(akar, b), 'utf8'), ctxPop);
+    }
+    await tunggu();
+    await ctxPop.tampilkanStatus();
+    cek('status awal tanpa data cookie: kartu & baris utama bertingkat "belum" dengan ikon ○ (bukan ✓)',
+      kartuStatus.className === 'status belum' &&
+      wadahStatus.children[0].className === 'status-baris belum' &&
+      wadahStatus.children[0].children[0].textContent === '○' &&
+      /belum ada data/i.test(wadahStatus.children[0].children[1].textContent) &&
+      wadahStatus.children[1].className === 'status-baris belum',
+      [kartuStatus.className, wadahStatus.children[0].className, wadahStatus.children[0].textContent]);
+
+    await ctxPop.simpanBahasa('en');
+    await ctxPop.tampilkanStatus();
+    cek('status tanpa data dalam bahasa Inggris memakai kunci en yang sesuai',
+      /no cookie data yet/i.test(wadahStatus.children[0].children[1].textContent),
+      wadahStatus.children[0].textContent);
+
+    await ctxPop.simpanBahasa('id');
+    dataPopup.cookieTerakhirDilihat = Date.now();
+    await ctxPop.tampilkanStatus();
+    cek('setelah ada cookie terlihat: kartu & baris berubah ke keadaan "ok" dengan ikon ✓',
+      kartuStatus.className === 'status ok' &&
+      wadahStatus.children[0].className === 'status-baris ok' &&
+      wadahStatus.children[0].children[0].textContent === '✓' &&
+      wadahStatus.children[0].children[1].textContent === 'Pemantauan aktif' &&
+      wadahStatus.children[1].className === 'status-baris ok',
+      [kartuStatus.className, wadahStatus.children[0].className, wadahStatus.children[0].textContent]);
+
+    izinNotif = 'denied';
+    await ctxPop.tampilkanStatus();
+    cek('saat notifikasi diblokir: kartu & baris notifikasi bertingkat "awas" dengan ikon !',
+      kartuStatus.className === 'status awas' &&
+      wadahStatus.children[4].className === 'status-baris awas' &&
+      wadahStatus.children[4].children[0].textContent === '!',
+      [kartuStatus.className, wadahStatus.children[4].className]);
+  }
+
   console.log(gagal === 0 ? 'UJI_LATAR_OK (' + total + ' pemeriksaan)' : 'UJI_LATAR_ADA_MASALAH ' + gagal + '/' + total);
   if (gagal !== 0) process.exitCode = 1;
 })().catch((e) => {

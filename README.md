@@ -1,6 +1,6 @@
 # Pemantau Cookies (Cookie Watcher)
 
-Version 0.6.9 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
+Version 0.6.10 · Chrome and Edge · [Security / Keamanan](SECURITY.md)
 
 Dikembangkan dengan bantuan Claude (Anthropic). Arah fitur, pengujian di Chrome dan Edge, dan keputusan akhir dari Denny Hidayat; sebagian besar kodenya ditulis Claude, dan riwayat commit menunjukkannya.
 Built with help from Claude (Anthropic). Feature direction, testing in Chrome and Edge, and final decisions are by Denny Hidayat; most of the code was written by Claude, and the commit history shows it.
@@ -14,11 +14,7 @@ A Chrome and Edge extension that helps limit account takeover with stolen login 
 cookies and warns you when something changes in a suspicious way. It can also clear the logins a browser leaves
 behind: when a tab closes, when the browser opens, or with an emergency button.
 
-New in 0.6.9: session cookies with weak attributes (no HttpOnly, no Secure, or SameSite=None
-without partitioning) are now flagged, other extensions that gain dangerous permissions after an
-update are reported, lookalike-domain notifications have a one-click "delete cookies and close the
-tab" button, session cookies appearing while the site is not open are flagged as possible session
-fixation, and session cookies lasting over a year on watched sites are reported.
+New in 0.6.10: the session-fixation label now only fires for a session cookie name never seen before on that site, warnings have per-type quotas so quality findings cannot push out session warnings, permission-change monitoring also covers nativeMessaging and declarativeNetRequest and re-enabled risky extensions, the lookalike notification button can be retried after a failure, and the security gate whitelists manifest keys and rejects duplicate CSP directives.
 
 The limit up front: the extension only sees what happens inside the browser. It cannot see Windows programs, and
 it cannot help against malware on your computer or a hacked account. Deleting a cookie in your browser does not
@@ -180,11 +176,7 @@ Ekstensi Chrome dan Edge untuk membantu mengurangi pembajakan akun lewat cookie 
 memantau cookie sesi dan memberi peringatan kalau ada yang berubah secara mencurigakan. Ia juga bisa
 membersihkan login yang ditinggalkan browser: saat tab ditutup, saat browser dibuka, atau lewat tombol darurat.
 
-Baru di 0.6.9: cookie sesi dengan atribut lemah (tanpa HttpOnly, tanpa Secure, atau
-SameSite=None tanpa partisi) sekarang ditandai, ekstensi lain yang mendapat izin berbahaya setelah
-update dilaporkan, notifikasi domain tiruan punya tombol satu klik "hapus cookie dan tutup tab",
-cookie sesi yang muncul saat situsnya tidak terbuka ditandai sebagai dugaan session fixation, dan
-cookie sesi berumur lebih dari setahun di situs terpantau dilaporkan.
+Baru di 0.6.10: label session fixation sekarang hanya menyala untuk nama cookie sesi yang belum pernah terlihat di situs itu, peringatan punya kuota per jenis supaya temuan kualitas tidak menggeser peringatan sesi, pemantauan perubahan izin juga mencakup nativeMessaging dan declarativeNetRequest serta ekstensi berisiko yang diaktifkan lagi, tombol notifikasi domain tiruan bisa dicoba ulang setelah gagal, dan gate keamanan memakai whitelist kunci manifest serta menolak direktif CSP duplikat.
 
 Batasnya di depan: ekstensi hanya melihat apa yang terjadi di dalam browser. Ia tidak bisa melihat program
 Windows, dan tidak membantu melawan malware di komputer atau akun yang sudah dibobol. Menghapus cookie di browser

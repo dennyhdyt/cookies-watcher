@@ -231,6 +231,9 @@ const IZIN_BERBAHAYA = [
   "proxy",
   "webRequest",
   "webRequestBlocking",
+  "nativeMessaging",
+  "declarativeNetRequest",
+  "declarativeNetRequestWithHostAccess",
 ];
 
 const IZIN_SELALU_TINGGI = [
@@ -246,6 +249,8 @@ const IZIN_TINGGI_HOST_LUAS = [
   "scripting",
   "webRequest",
   "webRequestBlocking",
+  "declarativeNetRequest",
+  "declarativeNetRequestWithHostAccess",
 ];
 
 // Mengurai pola host permission menjadi { skema, host, jalur }, atau null bila tidak sah.
@@ -482,6 +487,26 @@ function bandingkanSidikIzin(lama, baru, daftarSitus) {
       )
     ) {
       tinggi = true;
+    }
+  }
+
+  // Ekstensi berisiko yang diaktifkan lagi adalah kenaikan risiko nyata,
+  // walau izinnya tidak berubah. Dinilai murni dari sidik (tanpa tr/periksaEkstensi
+  // yang butuh bahasa), sejajar aturan periksaEkstensi.
+  if (!sLama.enabled && sBaru.enabled) {
+    const butuhHost = ["cookies", "scripting", "webRequest", "webRequestBlocking", "declarativeNetRequest", "declarativeNetRequestWithHostAccess"];
+    const adaHostBaru = sBaru.hostPermissions.length > 0;
+    const berisiko =
+      sBaru.installType !== "normal" ||
+      baruHostLuas ||
+      sBaru.permissions.some((i) => IZIN_BERBAHAYA.includes(i) && (!butuhHost.includes(i) || adaHostBaru));
+    if (berisiko) {
+      alasan.push(adaTr ? tr("e.aktifLagi") : "e.aktifLagi");
+      if (
+        sBaru.installType === "sideload" || sBaru.installType === "admin" ||
+        sBaru.permissions.some((i) => IZIN_SELALU_TINGGI.includes(i)) ||
+        (baruHostLuas && sBaru.permissions.some((i) => IZIN_TINGGI_HOST_LUAS.includes(i) || i === "cookies"))
+      ) tinggi = true;
     }
   }
 

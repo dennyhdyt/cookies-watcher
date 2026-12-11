@@ -24,6 +24,7 @@ const lolos = [];
 
 const IZIN_BOLEH = ["cookies", "storage", "notifications"];
 const IZIN_OPSIONAL_BOLEH = ["management", "browsingData", "scripting"];
+const KUNCI_MANIFEST_BOLEH = ["manifest_version","name","version","description","minimum_chrome_version","incognito","permissions","optional_permissions","host_permissions","content_security_policy","background","action","icons"];
 const KUNCI_TERLARANG = [
   "content_scripts",          // menjalankan kode di dalam halaman situs lain
   "web_accessible_resources", // membuka file ekstensi ke halaman web
@@ -60,6 +61,9 @@ if (manifest) {
     lolos.push("Akses situs: <all_urls> (diperlukan untuk membaca cookies semua situs)");
   }
 
+  for (const kunci of Object.keys(manifest)) {
+    if (!KUNCI_MANIFEST_BOLEH.includes(kunci)) gagal.push("manifest.json memuat kunci '" + kunci + "' di luar whitelist, perlu tinjauan khusus.");
+  }
   for (const kunci of KUNCI_TERLARANG) {
     if (kunci in manifest) gagal.push("manifest.json memuat '" + kunci + "', yang tidak boleh ada tanpa tinjauan khusus.");
   }
@@ -69,10 +73,13 @@ if (manifest) {
   // Host-source tanpa skema (mis. img-src evil.example) ikut tertolak di sini.
   const DIREKTIF_CSP_BOLEH = ["default-src", "script-src", "style-src", "img-src", "connect-src", "object-src", "base-uri", "form-action", "worker-src", "child-src", "frame-src", "font-src", "media-src", "manifest-src"];
   const cspAsing = [];
+  const direktifTerlihat = new Set();
   for (const bagian of csp.split(";")) {
     const kata = bagian.trim().split(/\s+/).filter(Boolean);
     if (!kata.length) continue;
     if (!DIREKTIF_CSP_BOLEH.includes(kata[0])) cspAsing.push(kata[0]);
+    if (direktifTerlihat.has(kata[0])) cspAsing.push(kata[0] + " (direktif duplikat)");
+    direktifTerlihat.add(kata[0]);
     for (const nilai of kata.slice(1)) if (nilai !== "'self'" && nilai !== "'none'") cspAsing.push(kata[0] + " " + nilai);
     if (kata.length < 2) cspAsing.push(kata[0] + " (tanpa nilai)");
   }
@@ -93,7 +100,9 @@ if (manifest) {
   }
 
   const sw = manifest.background && manifest.background.service_worker;
-  if (!sw || !fs.existsSync(path.join(FOLDER, sw))) gagal.push("service_worker tidak ditemukan: " + sw);
+  const penuhSw = typeof sw === "string" ? path.resolve(FOLDER, sw) : "";
+  if (!sw || !penuhSw.startsWith(FOLDER + path.sep)) gagal.push("service_worker harus di dalam folder proyek: " + sw);
+  else if (!fs.existsSync(penuhSw)) gagal.push("service_worker tidak ditemukan: " + sw);
   else if (path.extname(sw).toLowerCase() !== ".js") gagal.push("service_worker harus berkas .js: " + sw);
 
   // Tidak ada bagian manifest.json yang boleh memuat berkas dari node_modules atau keluar folder proyek.

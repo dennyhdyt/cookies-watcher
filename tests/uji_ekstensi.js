@@ -260,10 +260,13 @@ cek('info rusak: tidak meledak', ctx.P(null).alasan.length === 0 && ctx.P({ perm
     hostPermissions: ['<all_urls>'],
     installType: 'normal',
   }).naik);
-  cek('hanya perubahan enabled (true<->false) tanpa izin baru: tidak diperingatkan',
-    !ctx.BD(penuh, Object.assign({}, penuh, { enabled: false })).naik &&
-    !ctx.BD(Object.assign({}, penuh, { enabled: false }), penuh).naik
-  );
+  cek('enabled true->false: tidak diperingatkan', !ctx.BD(penuh, Object.assign({}, penuh, { enabled: false })).naik);
+  cek('enabled false->true ekstensi berisiko: diperingatkan tinggi', (() => { const h = ctx.BD(Object.assign({}, penuh, { enabled: false }), penuh); return h.naik && h.tinggi && h.alasan.some((a) => /diaktifkan lagi/.test(a)); })());
+  cek('enabled false->true ekstensi aman: tidak diperingatkan', !ctx.BD({ permissions: ['storage'], enabled: false }, { permissions: ['storage'], enabled: true }).naik);
+  cek('izin baru nativeMessaging: naik sedang', (() => { const h = ctx.BD({ permissions: [] }, { permissions: ['nativeMessaging'] }); return h.naik && !h.tinggi && h.izinBaru.includes('nativeMessaging'); })());
+  cek('izin baru declarativeNetRequest tanpa host luas: naik sedang', (() => { const h = ctx.BD({ permissions: [] }, { permissions: ['declarativeNetRequest'] }); return h.naik && !h.tinggi; })());
+  cek('izin baru declarativeNetRequestWithHostAccess + host luas: naik tinggi', (() => { const h = ctx.BD({ permissions: [], hostPermissions: ['<all_urls>'] }, { permissions: ['declarativeNetRequestWithHostAccess'], hostPermissions: ['<all_urls>'] }); return h.naik && h.tinggi; })());
+  cek('popup: Percayai tidak untuk atribut/umur, refresh setelah percayai, identitas hapus lengkap', (() => { const pop = fs.readFileSync(path.join(akar, 'popup.js'), 'utf8'); return pop.includes('p.jenis !== "atribut" && p.jenis !== "umur-panjang"') && /tambahKeDaftarPutih\(p\.situs\);\s*tampilkanPeringatan\(\);/.test(pop) && pop.includes('sama(x.alasan, p.alasan)') && pop.includes('sama(x.situs, p.situs)'); })());
   cek('ekstensi nonaktif diam-diam menambah debugger saat update: tetap diperingatkan', ctx.BD(
     { permissions: [], hostPermissions: [], installType: 'normal', enabled: false },
     { permissions: ['debugger'], hostPermissions: [], installType: 'normal', enabled: false }

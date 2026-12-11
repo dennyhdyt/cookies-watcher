@@ -603,9 +603,15 @@ const tunggu = () => new Promise((r) => setImmediate(r));
     // Fixation: tab facebook ditutup, cookie sesi ditulis eksplisit
     env.setTabs([{ id: 2, url: 'https://faceb00k.com/login' }]);
     await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
-      domain: '.facebook.com', name: 'xs', path: '/', secure: true, httpOnly: true, sameSite: 'lax', storeId: '0' } });
+      domain: '.facebook.com', name: 'ssid', path: '/', secure: true, httpOnly: true, sameSite: 'lax', storeId: '0' } });
     const sesi = env.localData.peringatan.find((x) => x.jenis === 'sesi');
-    cek('#17 fixation tercatat saat tab tidak terbuka', !!sesi && sesi.fixasi === true, env.localData.peringatan);
+    cek('#17 fixation: nama sesi baru pertama kali tanpa tab', !!sesi && sesi.fixasi === true, env.localData.peringatan);
+    // Refresh cookie yang sudah pernah terlihat (xs saat tab terbuka) = sesi biasa, bukan fixation
+    env.localData.peringatan = env.localData.peringatan.filter((x) => x.jenis !== 'sesi');
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
+      domain: '.facebook.com', name: 'c_user', path: '/', secure: true, httpOnly: true, sameSite: 'lax', storeId: '0' } });
+    const refresh = env.localData.peringatan.find((x) => x.jenis === 'sesi');
+    cek('refresh sesi sah tidak dilabeli fixation', !!refresh && !refresh.fixasi, env.localData.peringatan);
 
     // #16 domain tiruan: notifikasi bertombol, handler hapus cookie + tutup tab + buang peringatan
     await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {

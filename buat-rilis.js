@@ -33,6 +33,11 @@ try {
 }
 
 const versi = JSON.parse(fs.readFileSync("manifest.json", "utf8")).version;
+const readme = fs.readFileSync("README.md", "utf8");
+if (!readme.includes("Version " + versi) && !readme.includes("Versi " + versi)) {
+  console.error("Versi manifest " + versi + " tidak cocok dengan README.md. Samakan dulu sebelum rilis.");
+  process.exit(1);
+}
 const komit = git("rev-parse", "--short", "HEAD");
 const nama = "pemantau-cookies-v" + versi + "-" + komit + ".zip";
 

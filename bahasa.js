@@ -117,6 +117,7 @@ const KAMUS = {
     "e.hostLebarBaru": "baru mendapat akses host yang sangat lebar: {n}",
     "e.hostTargetBaru": "baru mendapat akses ke situs penting yang dipantau: {n}",
     "e.installBerubah": "cara pemasangannya berubah menjadi {n} (bukan pemasangan normal dari toko resmi)",
+    "e.aktifLagi": "ekstensi berisiko ini diaktifkan lagi",
 
     // ----- Login, pengingat, notifikasi -----
     "waktu.belum": "belum pernah",
@@ -369,6 +370,7 @@ const KAMUS = {
     "e.hostLebarBaru": "newly gained very broad host access: {n}",
     "e.hostTargetBaru": "newly gained access to important monitored sites: {n}",
     "e.installBerubah": "its install type changed to {n} (not a normal install from the official store)",
+    "e.aktifLagi": "this risky extension was turned back on",
 
     // ----- Login, reminders, notifications -----
     "waktu.belum": "never",

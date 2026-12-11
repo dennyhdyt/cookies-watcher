@@ -167,6 +167,10 @@ const kasus = [
   ['H-03: CSP host-source tanpa skema img-src evil.example', manifest((m) => (m.content_security_policy.extension_pages = "default-src 'none'; script-src 'self'; connect-src 'none'; img-src evil.example")), 1, /melonggarkan/],
   ['H-03: CSP direktif asing', manifest((m) => (m.content_security_policy.extension_pages = "default-src 'none'; script-src 'self'; connect-src 'none'; sandbox allow-scripts")), 1, /melonggarkan/],
   ['KONTROL H-03: CSP worker-src none tambahan lolos', manifest((m) => (m.content_security_policy.extension_pages += "; worker-src 'none'")), 0, /Lolos/],
+  ['kunci manifest di luar whitelist (side_panel)', manifest((m) => (m.side_panel = { default_path: 'popup.html' })), 1, /di luar whitelist/],
+  ['kunci manifest optional_host_permissions', manifest((m) => (m.optional_host_permissions = ['https://*/*'])), 1, /di luar whitelist/],
+  ['CSP direktif duplikat connect-src', manifest((m) => (m.content_security_policy.extension_pages = "default-src 'none'; script-src 'self'; connect-src 'self'; connect-src 'none'")), 1, /duplikat/],
+  ['service_worker keluar folder', manifest((m) => (m.background.service_worker = '../luar.js')), 1, /di dalam folder/],
 ];
 let salah = 0;
 for (const [nama, ubah, kodeHarus, pola] of kasus) {

@@ -213,16 +213,21 @@ async function tampilkanPeringatan() {
           true
         );
 
-    // Tombol kedua: masukkan situs ini ke daftar putih.
-    item.append(
-      buatTombol(tr("p.percaya"), "percaya", async () => {
-        const peringatanTambahan = mirip
-          ? tr("p.perhatian") + (p.ditiru ? tr("p.meniru", { x: p.ditiru }) : "") + ". "
-          : "";
-        if (!confirm(peringatanTambahan + tr("p.konfPercaya", { s: p.situs }))) return;
-        await tambahKeDaftarPutih(p.situs);
-      })
-    );
+    // Tombol kedua: masukkan situs ini ke daftar putih. Tidak untuk
+    // atribut/umur-panjang: masalahnya kualitas cookie situs sah, dan
+    // mempercayai situs akan membungkam peringatan sesi/fixation berikutnya.
+    if (p.jenis !== "atribut" && p.jenis !== "umur-panjang") {
+      item.append(
+        buatTombol(tr("p.percaya"), "percaya", async () => {
+          const peringatanTambahan = mirip
+            ? tr("p.perhatian") + (p.ditiru ? tr("p.meniru", { x: p.ditiru }) : "") + ". "
+            : "";
+          if (!confirm(peringatanTambahan + tr("p.konfPercaya", { s: p.situs }))) return;
+          await tambahKeDaftarPutih(p.situs);
+          tampilkanPeringatan();
+        })
+      );
+    }
 
     // Tombol ketiga: buka halaman untuk keluar dari semua perangkat (kalau ada).
     // Hanya untuk cookie sesi; domain tiruan bukan situs milikmu.
@@ -247,10 +252,13 @@ async function buangPeringatan(p) {
     const data = await chrome.storage.local.get("peringatan");
     const partisi = (x) => (x.partitionKey && x.partitionKey.topLevelSite) || "";
     const sisaDaftar = (Array.isArray(data.peringatan) ? data.peringatan : []).filter((x) => x && typeof x === "object").filter((x) => {
+      // Identitas lengkap supaya dua peringatan semilisekon yang berbeda
+      // alasan/situs/kode tidak ikut terbuang bersama.
+      const sama = (a, b) => (a || "") === (b || "");
       if (p.jenis === "ekstensi") {
-        return !(x.jenis === "ekstensi" && x.waktu === p.waktu && x.idEkstensi === p.idEkstensi);
+        return !(x.jenis === "ekstensi" && x.waktu === p.waktu && sama(x.idEkstensi, p.idEkstensi) && sama(x.nama, p.nama) && sama(x.alasan, p.alasan) && !!x.tinggi === !!p.tinggi);
       }
-      return !(x.jenis === p.jenis && x.waktu === p.waktu && x.domain === p.domain && x.nama === p.nama && partisi(x) === partisi(p));
+      return !(x.jenis === p.jenis && x.waktu === p.waktu && sama(x.situs, p.situs) && sama(x.domain, p.domain) && sama(x.nama, p.nama) && sama(x.alasan, p.alasan) && sama(x.ditiru, p.ditiru) && sama((x.kodeAtribut || []).join(","), (p.kodeAtribut || []).join(",")) && partisi(x) === partisi(p));
     });
     await chrome.storage.local.set({ peringatan: sisaDaftar });
     return sisaDaftar;

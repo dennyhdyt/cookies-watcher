@@ -223,10 +223,12 @@ function variasiLeet(teks) {
   for (const huruf of teks) dasar += peta[huruf] || huruf;
   dasar = dasar.replace(/rn/g, "m").replace(/vv/g, "w");
   // Angka 1 bisa berarti "l" atau "i" dan bisa berbeda per posisi ("1inked1n").
-  let hasil = [""];
+  // Semua kombinasi 1->l/i dipertahankan (label domain pendek, maks 63 huruf;
+  // batasi jumlah angka 1 yang diekspansi agar tidak meledak, sisanya "l").
+  let hasil = [""], sisaEkspansi = 10;
   for (const huruf of dasar) {
-    if (huruf === "1") hasil = hasil.flatMap((x) => [x + "l", x + "i"]).slice(0, 16);
-    else hasil = hasil.map((x) => x + huruf);
+    if (huruf === "1" && sisaEkspansi > 0) { sisaEkspansi--; hasil = hasil.flatMap((x) => [x + "l", x + "i"]); }
+    else hasil = hasil.map((x) => x + (huruf === "1" ? "l" : huruf));
   }
   return [...new Set(hasil)];
 }
@@ -327,7 +329,11 @@ function ip6Publik(d) {
   const h = d.replace(/^\[|\]$/g, "").toLowerCase();
   if (!h.includes(":")) return false;
   if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("::ffff:127.") || h.startsWith("::ffff:10.") || h.startsWith("::ffff:192.168.")) return false;
-  return /^[0-9a-f:]+$/.test(h) && h.includes("::") || /^[0-9a-f]+(:[0-9a-f]+){7}$/.test(h);
+  if (h.includes(":::")) return false;
+  const grup = h.split(":");
+  if (grup.some((g) => g.length > 4)) return false;
+  if (h.includes("::")) return /^[0-9a-f:]+$/.test(h) && grup.filter(Boolean).length <= 7 && (h.match(/::/g) || []).length === 1;
+  return /^[0-9a-f]{1,4}(:[0-9a-f]{1,4}){7}$/.test(h);
 }
 
 // Tanda yang lebih lemah daripada "domain mirip": alamat IP publik atau domain

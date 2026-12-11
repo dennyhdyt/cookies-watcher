@@ -116,6 +116,13 @@ cek.push(
   umurPanjang({ expirationDate: Date.now() / 1000 + 30 * 86400 }) === false,
   umurPanjang({}) === false
 );
+const vl = f('variasiLeet'), ip6 = f('ip6Publik');
+cek.push(
+  vl('11111').length === 32 && vl('1inked1n').includes('linkedin'),
+  ip6(':::') === false, ip6('2001:db8::1') === true,
+  ip6('2001:0db8:85a3:0000:0000:8a2e:0370:7334') === true,
+  ip6('12345::1') === false, ip6('::1') === false
+);
 if (cek.some(x => !x)) { gagal++; console.log('FUNGSI WAKTU/KELOMPOK GAGAL', JSON.stringify(cek)); }
 console.log(gagal === 0 ? 'UJI_MURNI_OK (' + (harusDitandai.length + harusAman.length + cek.length) + ' pemeriksaan)' : 'UJI_MURNI_ADA_MASALAH ' + gagal);
 if (gagal !== 0) process.exitCode = 1;

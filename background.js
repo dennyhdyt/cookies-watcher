@@ -237,7 +237,7 @@ async function catatPeringatan(peringatan) {
   // Satu situs tiruan cukup satu peringatan, walau cookie-nya banyak dan subdomainnya berganti-ganti.
   if (peringatan.jenis === "domain-mirip") {
     const sudahAda = daftar.some(
-      (p) => p.jenis === "domain-mirip" && bersihkanDomain(p.domain) === bersihkanDomain(peringatan.domain) && (p.ditiru || null) === (peringatan.ditiru || null)
+      (p) => p.jenis === "domain-mirip" && domainUtama(bersihkanDomain(p.domain)) === domainUtama(bersihkanDomain(peringatan.domain)) && (p.ditiru || null) === (peringatan.ditiru || null) && situsPartisi(p) === situsPartisi(peringatan)
     );
     if (sudahAda) return false;
   }

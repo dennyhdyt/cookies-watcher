@@ -57,7 +57,7 @@ async function tunggu(fn, ms = 6000) {
   await sw.evaluate(() => {
     globalThis.__notif = [];
     const asli = chrome.notifications.create.bind(chrome.notifications);
-    chrome.notifications.create = (o, cb) => { globalThis.__notif.push(o); return asli(o, cb); };
+    chrome.notifications.create = (...a) => { globalThis.__notif.push(a.find((x) => x && typeof x === 'object')); return asli(...a); };
   });
 
   const galat = [];
@@ -114,11 +114,11 @@ async function tunggu(fn, ms = 6000) {
     (st.peringatan || []).some((p) => p.jenis === 'sesi' && p.situs === 'facebook.com' && p.nama === 'sessionid'));
   const tabFb = await ctx.newPage();
   await tabFb.goto('https://www.facebook.com/');
-  const sebelum = ((await simpan()).peringatan || []).length;
+  const sebelum = ((await simpan()).peringatan || []).filter((p) => p.jenis === 'sesi').length;
   await ctx.addCookies([{ name: 'xs', value: 'd', domain: '.facebook.com', path: '/', secure: true }]);
   await tidur(700);
   cek('2.2 Saat tab facebook.com terbuka, perubahan cookie sesi dianggap wajar (tanpa peringatan)',
-    ((await simpan()).peringatan || []).length === sebelum);
+    ((await simpan()).peringatan || []).filter((p) => p.jenis === 'sesi').length === sebelum);
   await tabFb.close();
   await ctx.addCookies([{ name: 'c_user', value: 'e', domain: '.facebook.com', path: '/', secure: true }]);
   await tunggu(async () => ((await simpan()).peringatan || []).some((p) => p.nama === 'c_user'));
@@ -146,7 +146,7 @@ async function tunggu(fn, ms = 6000) {
   cek('3.5 Pemindaian menandai cookie sesi tanpa HttpOnly', /facebook\.com - sessionid[\s\S]*tanpa HttpOnly/.test(teksScan), teksScan);
 
   // Klik "Keluar dari semua perangkat": buka halaman + catat waktu cek
-  const [halamanKeamanan] = await Promise.all([ctx.waitForEvent('page'), itemSesi.getByText('Keluar dari semua perangkat').click()]);
+  const [halamanKeamanan] = await Promise.all([ctx.waitForEvent('page'), itemSesi.first().getByText('Keluar dari semua perangkat').click()]);
   // Alamat harus benar-benar halaman keamanan facebook (host dicek, bukan sekadar teksnya). Kalau tes jalan dengan
   // internet sungguhan, Facebook bisa mengalihkan ke login.php dengan alamat tujuan di parameter next.
   const alamatBenar = (u, lapis = 0) => {
@@ -163,7 +163,7 @@ async function tunggu(fn, ms = 6000) {
 
   // Hapus satu cookie dari peringatan
   await bukaPopup();
-  await popup.locator('#peringatan .item', { hasText: 'facebook.com - c_user' }).getByText('Hapus cookie ini').click();
+  await popup.locator('#peringatan .item', { hasText: 'facebook.com - c_user' }).first().getByText('Hapus cookie ini').click();
   await tunggu(async () => !(await ctx.cookies()).some((c) => c.name === 'c_user'));
   cek('3.8 "Hapus cookie ini" benar-benar menghapus cookie c_user dari browser', !(await ctx.cookies()).some((c) => c.name === 'c_user'));
 
@@ -172,6 +172,7 @@ async function tunggu(fn, ms = 6000) {
   await tunggu(async () => (await ctx.cookies()).filter((c) => c.domain.includes('faceb00k')).length === 0);
   cek('3.9 "Hapus semua cookie domain ini" menghapus ketiga cookie faceb00k.com',
     (await ctx.cookies()).filter((c) => c.domain.includes('faceb00k')).length === 0);
+  await tunggu(async () => !(((await simpan()).peringatan) || []).some((p) => p.jenis === 'domain-mirip'));
   st = await simpan();
   cek('3.10 Peringatan domain mirip ikut hilang dari daftar', !(st.peringatan || []).some((p) => p.jenis === 'domain-mirip'));
 

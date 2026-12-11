@@ -19,7 +19,7 @@ const ck = (name, domain, extra) => Object.assign({ name, value: 'v', domain, pa
   let st = await teks(p, '#barisStatus');
   ok('1 kartu status tampil di tab Peringatan (paling atas)', /Status pemantauan/.test(await teks(p, '#panel-peringatan')) && /Pemantauan aktif/.test(st), st);
   ok('1b awal: belum ada perubahan cookie, tidak ada cookie login, pembersihan otomatis mati', /Belum ada perubahan cookie/.test(st) && /Cookie login terdeteksi: 0 di 0 situs/.test(st) && /Pembersihan otomatis: mati/.test(st), st);
-  ok('1c awal: kartu berstatus "belum" dengan ikon ○ (belum ada data, bukan hijau)', (await p.locator('#barisStatus .status.belum').count()) === 1 && st.includes('○'), st);
+  ok('1c awal: kartu berstatus "belum" dengan ikon ○ (belum ada data, bukan hijau)', (await p.locator('section.status.belum').count()) === 1 && st.includes('○'), st);
   ok('1d izin notifikasi terbaca', /Notifikasi diizinkan|Notifikasi diblokir/.test(st), st);
   ok('1e lencana kosong saat belum ada peringatan', (await lencana()) === '');
 
@@ -32,7 +32,7 @@ const ck = (name, domain, extra) => Object.assign({ name, value: 'v', domain, pa
   await p.evaluate(() => tampilkanStatus()); await tidur(500);
   st = await teks(p, '#barisStatus');
   ok('2b "Terakhir melihat perubahan cookie: baru saja"', /Terakhir melihat perubahan cookie: baru saja/.test(st), st);
-  ok('2c setelah ada data: kartu berstatus "ok" dengan ikon ✓', (await p.locator('#barisStatus .status.ok').count()) === 1 && st.includes('✓'), st);
+  ok('2c setelah ada data: kartu berstatus "ok" dengan ikon ✓', (await p.locator('section.status.ok').count()) === 1 && st.includes('✓'), st);
 
   // cookie login & pembersihan otomatis
   await ctx.addCookies([ck('xs', '.facebook.com'), ck('c_user', '.facebook.com'), ck('sessionid', '.instagram.com')]);
@@ -54,23 +54,23 @@ const ck = (name, domain, extra) => Object.assign({ name, value: 'v', domain, pa
   await p.screenshot({ path: S + '/status.png' });
   await p.click('#bahasa-id'); await tidur(300);
 
-  // lencana: tiga peringatan dari langkah sebelumnya (cookie login tanpa tab terbuka) harus tercermin dulu
+  // lencana: enam peringatan dari langkah sebelumnya (3 sesi + 3 atribut lemah, cookie login tanpa tab terbuka)
   const awal = await sw.evaluate(() => chrome.storage.local.get('peringatan').then((d) => (d.peringatan || []).length));
-  ok('6b lencana = jumlah peringatan tersimpan (' + awal + ')', (await lencana()) === String(awal) && awal === 3, [await lencana(), awal]);
+  ok('6b lencana = jumlah peringatan tersimpan (' + awal + ')', (await lencana()) === String(awal) && awal === 6, [await lencana(), awal]);
   await sw.evaluate(() => chrome.storage.local.remove('peringatan')); await tidur(500);
   ok('6c peringatan dikosongkan -> lencana hilang', (await lencana()) === '', await lencana());
   await ctx.addCookies([ck('sessionid', '.facebook.com')]);
   await tidur(1200);
-  ok('7 peringatan cookie sesi -> lencana "1"', (await lencana()) === '1', await lencana());
+  ok('7 peringatan cookie sesi + atribut lemah -> lencana "2"', (await lencana()) === '2', await lencana());
   await ctx.addCookies([ck('a', '.facebook-login.com')]);
   await tidur(1200);
-  ok('7b peringatan kedua (domain mirip) -> lencana "2"', (await lencana()) === '2', await lencana());
+  ok('7b peringatan berikutnya (domain mirip) -> lencana "3"', (await lencana()) === '3', await lencana());
   const warna = await sw.evaluate(() => chrome.action.getBadgeBackgroundColor({}));
   ok('7c lencana berwarna merah', warna[0] > 200 && warna[1] < 80, warna);
   // restart: lencana dipasang lagi dari peringatan yang tersimpan
   await ctx.close(); await tidur(800);
   ctx = await buka(); sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker'); await tidur(1500);
-  ok('8 setelah browser dimulai ulang lencana tetap "2" (dipasang lagi dari data tersimpan)', (await lencana()) === '2', await lencana());
+  ok('8 setelah browser dimulai ulang lencana tetap "3" (dipasang lagi dari data tersimpan)', (await lencana()) === '3', await lencana());
   // batas 99+
   await sw.evaluate(() => chrome.storage.local.set({ peringatan: Array.from({ length: 120 }, (_, i) => ({ jenis: 'sesi', situs: 's' + i, nama: 'x', domain: 's.com', path: '/', waktu: Date.now() })) })); await tidur(500);
   ok('9 lebih dari 99 peringatan -> "99+"', (await lencana()) === '99+', await lencana());

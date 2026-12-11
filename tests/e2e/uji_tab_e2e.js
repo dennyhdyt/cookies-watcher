@@ -37,10 +37,10 @@ await p.fill('#inputSitus','contoh.com'); await p.click('#tombolTambah'); await 
 cek('7b menambah daftar putih dari tab Pengaturan berfungsi', /contoh\.com/.test(await p.locator('#daftarPutih').innerText()));
 // angka peringatan
 await ctx.addCookies([{name:'sessionid',value:'v',domain:'.facebook.com',path:'/',secure:true}]);
-const t0=Date.now(); while(Date.now()-t0<6000 && !/\d/.test(await p.locator('#tab-peringatan').innerText())){ await p.reload(); await tidur(300);} 
+const t0=Date.now(); while(Date.now()-t0<6000 && (await p.locator('#tab-peringatan .jumlah').innerText().catch(()=>''))!=='2'){ await p.reload(); await tidur(300);} 
 await p.click('#tab-peringatan');
 const jumlah=await p.locator('#tab-peringatan .jumlah').innerText().catch(()=>null);
-cek('8 tab Peringatan menampilkan jumlah peringatan', jumlah==='1', jumlah);
+cek('8 tab Peringatan menampilkan jumlah peringatan (sesi + atribut lemah)', jumlah==='2', jumlah);
 await p.click('#bersihkanPeringatan'); await tidur(400);
 cek('8b angka hilang setelah peringatan dibersihkan', (await p.locator('#tab-peringatan .jumlah').count())===0);
 cek('9 tanpa galat JavaScript', gal.length===0, gal);

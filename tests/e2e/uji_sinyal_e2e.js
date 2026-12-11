@@ -17,7 +17,7 @@ async function tunggu(fn, ms = 6000) { const t = Date.now(); for (;;) { try { co
   const id = new URL(sw.url()).host;
   const simpan = () => sw.evaluate(() => chrome.storage.local.get(null));
   const peringatan = async () => (await simpan()).peringatan || [];
-  await sw.evaluate(() => { globalThis.__notif = []; const asli = chrome.notifications.create.bind(chrome.notifications); chrome.notifications.create = (o, cb) => { globalThis.__notif.push(o); return asli(o, cb); }; });
+  await sw.evaluate(() => { globalThis.__notif = []; const asli = chrome.notifications.create.bind(chrome.notifications); chrome.notifications.create = (...a) => { globalThis.__notif.push(a.find((x) => x && typeof x === 'object')); return asli(...a); }; });
   const notif = () => sw.evaluate(() => globalThis.__notif);
 
   const galat = [], dialog = [];

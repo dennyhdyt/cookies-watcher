@@ -45,10 +45,10 @@ const halamanPalsu = (ctx) => ctx.route(/^https?:\/\//, (r) => r.fulfill({ statu
   const tabFb = await ctx.newPage(); await tabFb.goto('https://www.facebook.com/');
   const alamatTab = await sw.evaluate(() => chrome.tabs.query({}).then((ts) => ts.map((t) => t.url)));
   cek('A6 tanpa izin "tabs", alamat tab situs yang dipantau tetap terbaca (lewat izin situs)', alamatTab.includes('https://www.facebook.com/'), alamatTab);
-  const n0 = (await peringatan()).length;
+  const n0 = (await peringatan()).filter((p) => p.jenis === 'sesi').length;
   await ctx.addCookies([{ name: 'xs', value: 'v', domain: '.facebook.com', path: '/', secure: true }]);
   await tidur(800);
-  cek('A7 tab terbuka -> perubahan cookie sesi dianggap wajar (tanpa peringatan)', (await peringatan()).length === n0);
+  cek('A7 tab terbuka -> perubahan cookie sesi dianggap wajar (tanpa peringatan sesi; atribut lemah tetap dicatat)', (await peringatan()).filter((p) => p.jenis === 'sesi').length === n0);
   await tabFb.close();
   await ctx.addCookies([{ name: 'c_user', value: 'v', domain: '.facebook.com', path: '/', secure: true }]);
   await tunggu(async () => (await peringatan()).some((p) => p.nama === 'c_user'));

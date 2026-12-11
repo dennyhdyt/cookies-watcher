@@ -30,6 +30,6 @@ const ok=(n,c,d)=>{console.log((c?'LULUS  ':'GAGAL  ')+n+(c?'':' -> '+JSON.strin
  await t(1000);
  console.log('mirip?', JSON.stringify(await sw.evaluate(async()=>periksaDomainMirip('facebook-login.com', await ambilSitusDipantau()))));
  const p=await sw.evaluate(async()=>((await chrome.storage.local.get('peringatan')).peringatan||[])[0]);
- ok('nama cookie sangat panjang dipangkas saat disimpan', p && p.nama.length<=200, p&&p.nama.length);
+ ok('nama cookie sangat panjang dipangkas ke 2048 saat disimpan (target hapus tetap utuh)', p && p.nama.length===2048, p&&p.nama.length);
  await ctx.close();
 })();

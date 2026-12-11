@@ -112,6 +112,11 @@ const KAMUS = {
     "e.management": "bisa menonaktifkan atau menghapus ekstensi lain (management)",
     "e.installLain": "dipasang dengan cara yang tidak dikenal (bukan pemasangan normal dari toko resmi)",
     "e.nonaktif": "saat ini nonaktif, tetapi berisiko kalau diaktifkan lagi",
+    "e.izinBaru": "baru mendapat izin berbahaya: {n}",
+    "e.hostSemuaBaru": "baru mendapat akses ke SEMUA situs: {n}",
+    "e.hostLebarBaru": "baru mendapat akses host yang sangat lebar: {n}",
+    "e.hostTargetBaru": "baru mendapat akses ke situs penting yang dipantau: {n}",
+    "e.installBerubah": "cara pemasangannya berubah menjadi {n} (bukan pemasangan normal dari toko resmi)",
 
     // ----- Login, pengingat, notifikasi -----
     "waktu.belum": "belum pernah",
@@ -251,6 +256,16 @@ const KAMUS = {
     "b.ext.tinggi": "Ekstensi berisiko tinggi terdeteksi",
     "b.ext.sedang": "Ekstensi berisiko sedang terdeteksi",
     "b.ext.isi": "{n}: {a}. Buka Pemantau Cookies untuk memeriksanya.",
+    "b.atribut.alasan": "Cookie sesi {n} di {s} pengamanannya lemah: {a}. Sesi seperti ini lebih mudah dicuri.",
+    "b.atribut.judul": "Cookie sesi lemah: {s}",
+    "b.atribut.isi": "Cookie sesi {n}: {a}. Buka ekstensi untuk memeriksa.",
+    "b.umur.alasan": "Cookie sesi {n} di {s} berlaku lebih dari 1 tahun. Sesi berumur sangat panjang memperbesar jendela penyalahgunaan kalau dicuri.",
+    "b.umur.judul": "Sesi berumur panjang: {s}",
+    "b.umur.isi": "Cookie sesi {n} berlaku lebih dari 1 tahun. Pertimbangkan keluar dari situs ini secara berkala.",
+    "b.fixasi.alasan": "Cookie sesi berubah padahal kamu tidak sedang membuka {s} (kemungkinan session fixation)",
+    "b.dom.tombol": "Hapus cookie + tutup tab",
+    "b.extIzin.judul": "Izin ekstensi berubah",
+    "b.extIzin.isi": "{n}: {a}. Buka Pemantau Cookies untuk memeriksanya.",
   },
 
   en: {
@@ -349,6 +364,11 @@ const KAMUS = {
     "e.management": "can disable or remove other extensions (management)",
     "e.installLain": "installed in an unknown way (not a normal install from the official store)",
     "e.nonaktif": "currently disabled, but risky if turned back on",
+    "e.izinBaru": "newly gained dangerous permission: {n}",
+    "e.hostSemuaBaru": "newly gained access to ALL sites: {n}",
+    "e.hostLebarBaru": "newly gained very broad host access: {n}",
+    "e.hostTargetBaru": "newly gained access to important monitored sites: {n}",
+    "e.installBerubah": "its install type changed to {n} (not a normal install from the official store)",
 
     // ----- Login, reminders, notifications -----
     "waktu.belum": "never",
@@ -488,6 +508,16 @@ const KAMUS = {
     "b.ext.tinggi": "High-risk extension detected",
     "b.ext.sedang": "Medium-risk extension detected",
     "b.ext.isi": "{n}: {a}. Open Pemantau Cookies to review it.",
+    "b.atribut.alasan": "Session cookie {n} on {s} has weak protection: {a}. Sessions like this are easier to steal.",
+    "b.atribut.judul": "Weak session cookie: {s}",
+    "b.atribut.isi": "Session cookie {n}: {a}. Open the extension to check.",
+    "b.umur.alasan": "Session cookie {n} on {s} is valid for more than 1 year. Very long-lived sessions widen the abuse window if stolen.",
+    "b.umur.judul": "Long-lived session: {s}",
+    "b.umur.isi": "Session cookie {n} is valid for more than 1 year. Consider signing out of this site periodically.",
+    "b.fixasi.alasan": "Session cookie changed while you did not have {s} open (possible session fixation)",
+    "b.dom.tombol": "Delete cookies + close tab",
+    "b.extIzin.judul": "Extension permissions changed",
+    "b.extIzin.isi": "{n}: {a}. Open Pemantau Cookies to review it.",
   },
 };
 

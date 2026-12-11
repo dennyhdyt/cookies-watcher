@@ -91,15 +91,21 @@ function bolehNotifikasi(jenis) {
   });
 }
 
-async function kirimNotifikasi(judul, pesan, jenis) {
-  if (!(await bolehNotifikasi(jenis))) return;
+// opsi (opsional): { id, buttons } untuk notifikasi yang bisa ditindaklanjuti (issue #16).
+// Mengembalikan true kalau notifikasi benar-benar terkirim.
+async function kirimNotifikasi(judul, pesan, jenis, opsi) {
+  if (!(await bolehNotifikasi(jenis))) return false;
   try {
-    await chrome.notifications.create({
+    const rincian = {
       type: "basic",
       iconUrl: "icon128.png",
       title: judul,
       message: pesan,
-    });
+    };
+    if (opsi && Array.isArray(opsi.buttons) && opsi.buttons.length) rincian.buttons = opsi.buttons;
+    if (opsi && typeof opsi.id === "string" && opsi.id) await chrome.notifications.create(opsi.id, rincian);
+    else await chrome.notifications.create(rincian);
+    return true;
   } catch (e) {
     // Gagal kirim tidak mengonsumsi jatah: kembalikan satu slot terakhir jenis ini.
     try {
@@ -117,6 +123,7 @@ async function kirimNotifikasi(judul, pesan, jenis) {
         }
       });
     } catch (e2) {}
+    return false;
   }
 }
 
@@ -235,6 +242,20 @@ async function catatPeringatan(peringatan) {
     if (sudahAda) return false;
   }
 
+  // Atribut lemah / umur panjang: satu peringatan per cookie selama belum dibuang pengguna,
+  // supaya login berulang tidak men-spam daftar. Kalau kelemahannya berubah, catat yang baru.
+  if (peringatan.jenis === "atribut" || peringatan.jenis === "umur-panjang") {
+    const sudahAda = daftar.some(
+      (p) =>
+        p.jenis === peringatan.jenis &&
+        p.situs === peringatan.situs &&
+        p.nama === peringatan.nama &&
+        situsPartisi(p) === situsPartisi(peringatan) &&
+        (p.kodeAtribut || []).join(",") === (peringatan.kodeAtribut || []).join(",")
+    );
+    if (sudahAda) return false;
+  }
+
   // Satu ekstensi berisiko cukup satu peringatan per id ekstensi selama alasan & tingkat risikonya sama.
   // Kalau izin/host permission berubah saat ekstensi diperbarui atau diaktifkan ulang (mis. risiko naik
   // dari sedang ke tinggi), perbarui catatan peringatan dan izinkan notifikasi baru.
@@ -259,7 +280,7 @@ async function catatPeringatan(peringatan) {
 }
 
 // Peringatan jenis "sesi": cookie sesi berubah padahal situsnya tidak dibuka.
-async function simpanPeringatan(cookie, situs) {
+async function simpanPeringatan(cookie, situs, fixasi) {
   await muatBahasa();
   const peringatan = {
     jenis: "sesi",
@@ -270,11 +291,12 @@ async function simpanPeringatan(cookie, situs) {
     path: pangkasTeks(cookie.path, 4096),
     secure: cookie.secure,
     storeId: pangkasTeks(cookie.storeId, 200),
-    alasan: tr("b.sesi.alasan", { s: situs }),
+    alasan: tr(fixasi ? "b.fixasi.alasan" : "b.sesi.alasan", { s: situs }),
   };
   // Cookie dipartisi (CHIPS): simpan kuncinya supaya tombol hapus bisa menargetkan cookie yang tepat.
   const kunciPartisi = rapikanPartitionKey(cookie.partitionKey);
   if (kunciPartisi) peringatan.partitionKey = kunciPartisi;
+  if (fixasi) peringatan.fixasi = true;
   const baru = await tambahPeringatan(peringatan);
 
   if (baru) {
@@ -282,6 +304,49 @@ async function simpanPeringatan(cookie, situs) {
       tr("b.sesi.judul", { s: bersihkanTeksNotifikasi(situs, 80) }),
       tr("b.sesi.isi", { n: kutipNotifikasi(cookie.name) }),
       "sesi"
+    );
+  }
+}
+
+// Peringatan jenis "atribut" (issue #14) dan "umur-panjang" (issue #17):
+// cookie sesi sah dari situs terpantau, tetapi pengamanannya lemah / umurnya sangat panjang.
+// Dicatat walau tab situs sedang terbuka (biasanya muncul tepat saat login), dedup di catatPeringatan.
+async function simpanPeringatanKualitasSesi(cookie, situs, jenis, kodeAtribut) {
+  await muatBahasa();
+  const peringatan = {
+    jenis: jenis,
+    waktu: Date.now(),
+    situs: situs,
+    domain: pangkasTeks(cookie.domain, 2048),
+    nama: pangkasTeks(cookie.name, 2048),
+    path: pangkasTeks(cookie.path, 4096),
+    secure: cookie.secure,
+    storeId: pangkasTeks(cookie.storeId, 200),
+    alasan:
+      jenis === "atribut"
+        ? tr("b.atribut.alasan", {
+            n: cookie.name,
+            s: situs,
+            a: kodeAtribut.map((k) => tr("r." + k)).join("; "),
+          })
+        : tr("b.umur.alasan", { n: cookie.name, s: situs }),
+  };
+  if (kodeAtribut && kodeAtribut.length) peringatan.kodeAtribut = kodeAtribut.slice();
+  const kunciPartisi = rapikanPartitionKey(cookie.partitionKey);
+  if (kunciPartisi) peringatan.partitionKey = kunciPartisi;
+  const baru = await tambahPeringatan(peringatan);
+  if (baru) {
+    await kirimNotifikasi(
+      tr(jenis === "atribut" ? "b.atribut.judul" : "b.umur.judul", {
+        s: bersihkanTeksNotifikasi(situs, 80),
+      }),
+      jenis === "atribut"
+        ? tr("b.atribut.isi", {
+            n: kutipNotifikasi(cookie.name),
+            a: kodeAtribut.map((k) => tr("r." + k)).join("; "),
+          })
+        : tr("b.umur.isi", { n: kutipNotifikasi(cookie.name) }),
+      jenis
     );
   }
 }
@@ -307,12 +372,93 @@ async function simpanPeringatanDomain(cookie, mirip) {
   const baru = await tambahPeringatan(peringatanDom);
 
   if (baru) {
-    await kirimNotifikasi(
+    // Tombol tindak lanjut (issue #16): ID notifikasi dipetakan ke domain di storage.session,
+    // supaya handler tombol tahu domain mana yang harus dibersihkan walau SW sempat tidur.
+    const idNotif = "dom-mirip-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    const terkirim = await kirimNotifikasi(
       tr("p.domCuriga", { d: bersihkanTeksNotifikasi(domain, 80) }),
       tr("b.dom.isi", { a: mirip.alasan }),
-      "domain-mirip"
+      "domain-mirip",
+      { id: idNotif, buttons: [{ title: tr("b.dom.tombol") }] }
     );
+    if (terkirim && chrome.storage.session) {
+      try {
+        const data = await chrome.storage.session.get("notifDomain");
+        const peta =
+          data.notifDomain && typeof data.notifDomain === "object" && !Array.isArray(data.notifDomain)
+            ? data.notifDomain
+            : {};
+        const sekarang = Date.now();
+        for (const k of Object.keys(peta)) {
+          if (!peta[k] || typeof peta[k].waktu !== "number" || sekarang - peta[k].waktu > 3600000) delete peta[k];
+        }
+        peta[idNotif] = { domain: domain, waktu: sekarang };
+        await chrome.storage.session.set({ notifDomain: peta });
+      } catch (e) {}
+    }
   }
+}
+
+// Handler tombol notifikasi domain tiruan: hapus semua cookie domain itu dan tutup tabnya.
+// Peringatan hanya dibuang kalau penghapusan cookie benar-benar berhasil (jumlah > 0).
+async function tanganiTombolNotifikasi(idNotif, indeksTombol) {
+  try {
+    if (indeksTombol !== 0 || !chrome.storage.session) return;
+    const data = await chrome.storage.session.get("notifDomain");
+    const peta =
+      data.notifDomain && typeof data.notifDomain === "object" && !Array.isArray(data.notifDomain)
+        ? data.notifDomain
+        : {};
+    const entri = peta[idNotif];
+    if (!entri || typeof entri.domain !== "string") return;
+    delete peta[idNotif];
+    await chrome.storage.session.set({ notifDomain: peta });
+    const domain = bersihkanDomain(entri.domain);
+    const utama = domainUtama(domain);
+    const target = utama && !terlaluUmum(utama) ? utama : domain;
+    let jumlah = 0;
+    try {
+      jumlah = await hapusSemuaCookieDomain(target);
+    } catch (e) {
+      jumlah = 0;
+    }
+    // Tutup tab yang membuka domain tiruan itu (termasuk subdomainnya).
+    try {
+      const tabs = await chrome.tabs.query({});
+      for (const tab of tabs) {
+        if (tab.id == null) continue;
+        const cocok = [tab.url, tab.pendingUrl].some((alamat) => {
+          try {
+            return cocokDomain(new URL(alamat).hostname, target);
+          } catch (e) {
+            return false;
+          }
+        });
+        if (cocok) {
+          try {
+            await chrome.tabs.remove(tab.id);
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    if (jumlah > 0) {
+      await navigator.locks.request("peringatan", async () => {
+        const d = await chrome.storage.local.get("peringatan");
+        const sisa = (Array.isArray(d.peringatan) ? d.peringatan : []).filter(
+          (x) => !(x && x.jenis === "domain-mirip" && bersihkanDomain(x.domain || x.situs) === domain)
+        );
+        await chrome.storage.local.set({ peringatan: sisa });
+      });
+      await perbaruiLencana();
+    }
+    try {
+      await chrome.notifications.clear(idNotif);
+    } catch (e) {}
+  } catch (e) {}
+}
+
+if (chrome.notifications && chrome.notifications.onButtonClicked) {
+  chrome.notifications.onButtonClicked.addListener(tanganiTombolNotifikasi);
 }
 
 // ---------- Pemantauan cookies ----------
@@ -365,11 +511,30 @@ async function tanganiPerubahanCookie(info) {
     // dan tidak memengaruhi sesi halaman utama, sehingga diredam agar tidak memicu peringatan palsu.
     if (partisiLintasSitus(cookie, situs)) return;
 
+    // Pemeriksaan C (issue #14): audit atribut cookie sesi. Jalan juga saat tab terbuka,
+    // karena cookie lemah biasanya lahir tepat saat login. Dedup mencegah spam.
+    const kodeLemah = kodeAtributLemah(cookie);
+    if (kodeLemah.length) await simpanPeringatanKualitasSesi(cookie, situs, "atribut", kodeLemah);
+
+    // Pemeriksaan D (issue #17): cookie sesi berumur lebih dari 1 tahun di situs terpantau.
+    if (cookieUmurPanjang(cookie)) await simpanPeringatanKualitasSesi(cookie, situs, "umur-panjang", []);
+
     // Kalau kamu sedang membuka situs itu, perubahan cookie wajar (misalnya login).
     if (await adaTabTerbuka(situs, cookie.storeId)) return;
 
-    // Selain itu: mencurigakan! Catat dan beri peringatan.
-    await simpanPeringatan(cookie, situs);
+    // Masa tenggang setelah browser baru dibuka: pemulihan sesi/tab bisa mengubah cookie
+    // sebelum tab tercatat, jadi sinyal fixation ditahan 2 menit pertama (issue #17).
+    if (chrome.storage.session) {
+      try {
+        const sesi = await chrome.storage.session.get("mulaiBrowser");
+        if (typeof sesi.mulaiBrowser === "number" && Date.now() - sesi.mulaiBrowser < 120000) return;
+      } catch (e) {}
+    }
+
+    // Selain itu: mencurigakan! Cookie sesi ditanam/diubah tanpa tab situsnya terbuka
+    // adalah sinyal session fixation, terutama bila penyebabnya penulisan eksplisit.
+    const fixasi = info.cause === "explicit" || info.cause === "overwrite";
+    await simpanPeringatan(cookie, situs, fixasi);
   } catch (e) {
     // Tangkap galat supaya tidak membuang event berikutnya atau menjadi unhandled rejection.
   }
@@ -428,9 +593,86 @@ function pasangPendengarEkstensi() {
   if (!chrome.management) return;
   pasangSatuPendengar(chrome.management.onInstalled, periksaEkstensiBaru);
   pasangSatuPendengar(chrome.management.onEnabled, periksaEkstensiBaru);
+  pasangSatuPendengar(chrome.management.onInstalled, periksaPerubahanIzinEkstensi);
+  pasangSatuPendengar(chrome.management.onEnabled, periksaPerubahanIzinEkstensi);
+}
+
+// ---------- Snapshot izin ekstensi (issue #15) ----------
+//
+// Kontrak murni di ekstensi.js: buatSnapshotIzin(daftarInfo, idAbaikan),
+// rapikanSnapshotIzin(mentah), dan
+// bandingkanSnapshotIzin(snapshotLama, snapshotBaru, opsi)
+// -> Array<{ id, nama, tinggi, alasan, izinBaru, hostBaru, installTypeBaru, sidik }>.
+// Di sini hanya integrasinya: simpan snapshot ke storage.local, bandingkan pada
+// onInstalled/onEnabled dan berkala saat SW bangun, catat kenaikan risikonya.
+// Snapshot pertama (belum ada yang tersimpan) hanya disimpan, tanpa peringatan,
+// supaya pemasangan fitur ini tidak memicu peringatan massal untuk ekstensi lama.
+async function periksaPerubahanIzinEkstensi() {
+  try {
+    if (!chrome.management || typeof chrome.management.getAll !== "function") return;
+    const daftar = await chrome.management.getAll();
+    const idSendiri = chrome.runtime && typeof chrome.runtime.id === "string" ? chrome.runtime.id : "";
+    const snapshotBaru = buatSnapshotIzin(daftar, idSendiri);
+    const data = await chrome.storage.local.get("snapshotIzinEkstensi");
+    const adaSnapshotLama =
+      data.snapshotIzinEkstensi &&
+      typeof data.snapshotIzinEkstensi === "object" &&
+      !Array.isArray(data.snapshotIzinEkstensi);
+    const snapshotLama = adaSnapshotLama ? rapikanSnapshotIzin(data.snapshotIzinEkstensi) : null;
+
+    if (snapshotLama && Object.keys(snapshotLama).length > 0) {
+      const tepercaya = await ambilEkstensiTepercaya();
+      // Bahasa dimuat sebelum membandingkan supaya alasan e.* diterjemahkan,
+      // bukan tersimpan sebagai kode kunci di popup/notifikasi.
+      await muatBahasa();
+      const perubahan = bandingkanSnapshotIzin(snapshotLama, snapshotBaru, {
+        idAbaikan: idSendiri,
+        tepercaya: tepercaya,
+        situsDipantau: await ambilSitusDipantau(),
+      });
+      for (const ubah of Array.isArray(perubahan) ? perubahan : []) {
+        if (!ubah || typeof ubah.id !== "string" || !Array.isArray(ubah.alasan) || ubah.alasan.length === 0) continue;
+        if (tepercaya.some((t) => t.id === ubah.id)) continue;
+        // Snapshot tidak menyimpan nama, jadi ambil dari daftar info terbaru.
+        const infoBaru = (Array.isArray(daftar) ? daftar : []).find((i) => i && i.id === ubah.id);
+        const nama = pangkasTeks((infoBaru && infoBaru.name) || ubah.nama || ubah.id, 200);
+        const alasanTeks = ubah.alasan.join("; ");
+        // Dedup di catatPeringatan: idEkstensi + alasan + tinggi yang sama tidak dicatat ulang.
+        const baru = await tambahPeringatan({
+          jenis: "ekstensi",
+          waktu: Date.now(),
+          idEkstensi: pangkasTeks(ubah.id, 100),
+          nama: nama,
+          tinggi: !!ubah.tinggi,
+          alasan: alasanTeks,
+        });
+        if (baru) {
+          await kirimNotifikasi(
+            tr("b.extIzin.judul"),
+            tr("b.extIzin.isi", { n: kutipNotifikasi(nama), a: alasanTeks }),
+            "ekstensi"
+          );
+        }
+      }
+    }
+    await chrome.storage.local.set({ snapshotIzinEkstensi: snapshotBaru });
+  } catch (e) {}
+}
+
+// Pemeriksaan berkala saat SW bangun, dibatasi sekali per jam lewat storage.session.
+async function periksaIzinBerkala() {
+  try {
+    if (chrome.storage.session) {
+      const sesi = await chrome.storage.session.get("cekIzinTerakhir");
+      if (typeof sesi.cekIzinTerakhir === "number" && Date.now() - sesi.cekIzinTerakhir < 3600000) return;
+      await chrome.storage.session.set({ cekIzinTerakhir: Date.now() });
+    }
+    await periksaPerubahanIzinEkstensi();
+  } catch (e) {}
 }
 
 pasangPendengarEkstensi();
+periksaIzinBerkala();
 
 // Saat izinnya baru saja diberikan lewat popup, langsung pasang pendengarnya.
 chrome.permissions.onAdded.addListener((izin) => {
@@ -487,6 +729,11 @@ async function jalankanBersihOtomatis(sumber) {
 }
 
 async function saatBrowserDibuka() {
+  if (chrome.storage.session) {
+    try {
+      await chrome.storage.session.set({ mulaiBrowser: Date.now() });
+    } catch (e) {}
+  }
   await jalankanBersihOtomatis("startup");
 }
 chrome.runtime.onStartup.addListener(saatBrowserDibuka);

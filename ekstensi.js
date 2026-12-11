@@ -32,6 +32,7 @@ function polaHostSangatLebar(pola) {
     // adalah akhiran tingkat dua yang umum.
     const label = sisa.split(".");
     if (label.length === 1) return true;
+    if (typeof AKHIRAN_PUBLIK !== "undefined" && AKHIRAN_PUBLIK.has(sisa)) return true;
     if (label.length === 2 && label[1].length === 2 &&
         ["co", "com", "net", "org", "ac", "go", "sch", "or", "my", "web", "biz", "info"].includes(label[0])) return true;
   }
@@ -211,6 +212,371 @@ function periksaEkstensi(info) {
   }
 
   return { alasan: alasan, tinggi: tinggi };
+}
+
+// ---------- Snapshot dan pembanding perubahan izin (murni) ----------
+
+// Daftar izin berbahaya yang kenaikannya pada ekstensi lama wajib diperingatkan.
+const IZIN_BERBAHAYA = [
+  "cookies",
+  "scripting",
+  "userScripts",
+  "tabCapture",
+  "desktopCapture",
+  "clipboardRead",
+  "history",
+  "downloads",
+  "management",
+  "debugger",
+  "proxy",
+  "webRequest",
+  "webRequestBlocking",
+];
+
+const IZIN_SELALU_TINGGI = [
+  "debugger",
+  "proxy",
+  "userScripts",
+  "tabCapture",
+  "desktopCapture",
+];
+
+const IZIN_TINGGI_HOST_LUAS = [
+  "cookies",
+  "scripting",
+  "webRequest",
+  "webRequestBlocking",
+];
+
+// Mengurai pola host permission menjadi { skema, host, jalur }, atau null bila tidak sah.
+function uraikanPolaHost(pola) {
+  if (typeof pola !== "string") return null;
+  const p = pola.trim().toLowerCase();
+  if (!p) return null;
+  if (p === "<all_urls>") return { skema: "all", host: "*", jalur: "/*" };
+  const cocok = p.match(/^(\*|https?|ftp|file|ws|wss):\/\/([^/]+)(\/.*)?$/);
+  if (!cocok) return null;
+  const host = cocok[2].replace(/:\d+$/, "");
+  if (!host) return null;
+  return { skema: cocok[1], host: host, jalur: cocok[3] || "/*" };
+}
+
+function hostPolaTercakup(hostLama, hostBaru) {
+  if (hostLama === "*" || hostLama === hostBaru) return true;
+  if (!hostLama.startsWith("*.") || hostBaru === "*") return false;
+  const dasarLama = hostLama.slice(2);
+  const dasarBaru = hostBaru.startsWith("*.") ? hostBaru.slice(2) : hostBaru;
+  return dasarBaru === dasarLama || dasarBaru.endsWith("." + dasarLama);
+}
+
+function jalurPolaTercakup(jalurLama, jalurBaru) {
+  if (jalurLama === "/*" || jalurLama === jalurBaru) return true;
+  if (!jalurLama.endsWith("*")) return false;
+  return jalurBaru.startsWith(jalurLama.slice(0, -1));
+}
+
+// Memeriksa apakah jangkauan polaBaru sudah tercakup oleh daftar pola host lama.
+// Penyempitan izin (misal dari <all_urls> ke satu situs) dianggap sudah tercakup.
+function polaHostTercakup(polaBaru, daftarPolaLama) {
+  if (!Array.isArray(daftarPolaLama) || daftarPolaLama.length === 0) return false;
+  const normBaru = typeof polaBaru === "string" ? polaBaru.trim().toLowerCase() : "";
+  if (!normBaru) return true;
+  if (daftarPolaLama.some((p) => typeof p === "string" && p.trim().toLowerCase() === normBaru)) return true;
+  const baru = uraikanPolaHost(normBaru);
+  if (!baru) return false;
+  const lamaUrai = daftarPolaLama.map(uraikanPolaHost).filter(Boolean);
+  const skemaTercakup = (skema) =>
+    lamaUrai.some((l) => {
+      const cocokSkema =
+        l.skema === "all" ||
+        l.skema === skema ||
+        (l.skema === "*" && (skema === "http" || skema === "https"));
+      return cocokSkema && hostPolaTercakup(l.host, baru.host) && jalurPolaTercakup(l.jalur, baru.jalur);
+    });
+  if (baru.skema === "all") {
+    return lamaUrai.some(
+      (l) => l.skema === "all" && hostPolaTercakup(l.host, baru.host) && jalurPolaTercakup(l.jalur, baru.jalur)
+    );
+  }
+  if (baru.skema === "*") {
+    return skemaTercakup("http") && skemaTercakup("https");
+  }
+  return skemaTercakup(baru.skema);
+}
+
+function polaHostMenargetDaftar(pola, daftarSitus) {
+  const sumber = Array.isArray(daftarSitus)
+    ? daftarSitus
+    : typeof SITUS_BAWAAN !== "undefined" && Array.isArray(SITUS_BAWAAN)
+    ? SITUS_BAWAAN
+    : [];
+  if (sumber.length === 0) return false;
+  const host = hostDariPola(pola);
+  if (!host || host === "*" || polaHostSangatLebar(pola)) return false;
+  const berWildcard = host.startsWith("*.");
+  const dasar = berWildcard ? host.slice(2) : host;
+  return sumber.some((s) => {
+    if (typeof s !== "string") return false;
+    const situs = s.trim().toLowerCase().replace(/^\./, "").replace(/\.+$/, "");
+    if (!situs) return false;
+    return dasar === situs || dasar.endsWith("." + situs) || (berWildcard && situs.endsWith("." + dasar));
+  });
+}
+
+// Mengelompokkan risiko sebuah pola host: "semua", "lebar", "target", atau null.
+function jenisRisikoHost(pola, daftarSitus) {
+  const host = hostDariPola(pola);
+  if (!host) return null;
+  if (host === "*") return "semua";
+  if (polaHostSangatLebar(pola)) return "lebar";
+  if (polaHostMenargetDaftar(pola, daftarSitus)) return "target";
+  return null;
+}
+
+function idEkstensiAman(id) {
+  if (typeof id !== "string") return "";
+  const bersih = id.trim();
+  if (!bersih || bersih === "__proto__" || bersih === "constructor" || bersih === "prototype") return "";
+  return bersih;
+}
+
+// Mengambil sidik izin murni dari satu ExtensionInfo (permissions, hostPermissions,
+// installType, enabled). Mengembalikan null bila masukannya bukan objek yang sah.
+function sidikIzinEkstensi(info) {
+  if (!info || typeof info !== "object" || Array.isArray(info)) return null;
+  const izin = [];
+  for (const item of Array.isArray(info.permissions) ? info.permissions : []) {
+    if (typeof item !== "string") continue;
+    const bersih = item.trim();
+    if (bersih && !izin.includes(bersih)) izin.push(bersih);
+  }
+  izin.sort();
+
+  const host = [];
+  for (const item of Array.isArray(info.hostPermissions) ? info.hostPermissions : []) {
+    if (typeof item !== "string") continue;
+    const bersih = item.trim().toLowerCase();
+    if (bersih && !host.includes(bersih)) host.push(bersih);
+  }
+  host.sort();
+
+  const jenisMentah = typeof info.installType === "string" ? info.installType.trim() : "";
+  const installType = jenisMentah !== "" ? jenisMentah : "normal";
+  const enabled = info.enabled !== false;
+
+  return {
+    permissions: izin,
+    hostPermissions: host,
+    installType: installType,
+    enabled: enabled,
+  };
+}
+
+// Membuat peta snapshot { [id]: sidik } dari daftar ExtensionInfo tanpa memanggil API Chrome.
+// idAbaikan opsional untuk mengecualikan id ekstensi ini sendiri.
+function buatSnapshotIzin(daftarInfo, idAbaikan) {
+  const hasil = {};
+  if (!Array.isArray(daftarInfo)) return hasil;
+  const abaikan = typeof idAbaikan === "string" ? idAbaikan.trim() : "";
+  for (const info of daftarInfo) {
+    if (!info || typeof info !== "object" || Array.isArray(info)) continue;
+    if (info.type !== undefined && info.type !== "extension") continue;
+    const id = idEkstensiAman(info.id);
+    if (!id || (abaikan && id === abaikan)) continue;
+    const sidik = sidikIzinEkstensi(info);
+    if (sidik) hasil[id] = sidik;
+  }
+  return hasil;
+}
+
+// Membersihkan peta snapshot izin mentah (misal dari penyimpanan) agar entri rusak terbuang.
+function rapikanSnapshotIzin(mentah) {
+  const hasil = {};
+  if (!mentah || typeof mentah !== "object" || Array.isArray(mentah)) return hasil;
+  for (const kunci of Object.keys(mentah)) {
+    const id = idEkstensiAman(kunci);
+    if (!id) continue;
+    const entri = mentah[kunci];
+    if (!entri || typeof entri !== "object" || Array.isArray(entri)) continue;
+    if (entri.type !== undefined && entri.type !== "extension") continue;
+    const sidik = sidikIzinEkstensi(entri);
+    if (sidik) hasil[id] = sidik;
+  }
+  return hasil;
+}
+
+// Membandingkan sidik izin lama vs baru untuk satu ekstensi.
+// Hanya melaporkan kenaikan risiko; penurunan izin atau ekstensi tanpa snapshot lama diabaikan.
+function bandingkanSidikIzin(lama, baru, daftarSitus) {
+  const kosong = {
+    naik: false,
+    tinggi: false,
+    alasan: [],
+    izinBaru: [],
+    hostBaru: [],
+    installTypeBaru: null,
+  };
+  const sLama = sidikIzinEkstensi(lama);
+  const sBaru = sidikIzinEkstensi(baru);
+  if (!sLama || !sBaru) return kosong;
+
+  const adaTr = typeof tr === "function";
+  const alasan = [];
+  let tinggi = false;
+
+  const izinBaru = sBaru.permissions.filter(
+    (i) => IZIN_BERBAHAYA.includes(i) && !sLama.permissions.includes(i)
+  );
+
+  const baruSemuaAtauLebar = hostMencakupSemuaSitus(sBaru.hostPermissions);
+  const baruTargetTerpantau =
+    !baruSemuaAtauLebar && sBaru.hostPermissions.some((h) => polaHostMenargetDaftar(h, daftarSitus));
+  const baruHostLuas = baruSemuaAtauLebar || baruTargetTerpantau;
+
+  if (izinBaru.length > 0) {
+    const daftarTeks = izinBaru.join(", ");
+    alasan.push(adaTr ? tr("e.izinBaru", { n: daftarTeks }) : "e.izinBaru");
+    if (izinBaru.some((i) => IZIN_SELALU_TINGGI.includes(i))) tinggi = true;
+    if (baruHostLuas && izinBaru.some((i) => IZIN_TINGGI_HOST_LUAS.includes(i))) tinggi = true;
+  }
+
+  const hostSemuaBaru = [];
+  const hostLebarBaru = [];
+  const hostTargetBaru = [];
+  const hostBaru = [];
+
+  for (const h of sBaru.hostPermissions) {
+    if (polaHostTercakup(h, sLama.hostPermissions)) continue;
+    const jenis = jenisRisikoHost(h, daftarSitus);
+    if (jenis === "semua") {
+      hostSemuaBaru.push(h);
+      hostBaru.push(h);
+    } else if (jenis === "lebar") {
+      hostLebarBaru.push(h);
+      hostBaru.push(h);
+    } else if (jenis === "target") {
+      hostTargetBaru.push(h);
+      hostBaru.push(h);
+    }
+  }
+
+  if (hostSemuaBaru.length > 0) {
+    const teksSemua = hostSemuaBaru.join(", ");
+    alasan.push(adaTr ? tr("e.hostSemuaBaru", { n: teksSemua }) : "e.hostSemuaBaru");
+    tinggi = true;
+  }
+  if (hostLebarBaru.length > 0) {
+    const teksLebar = hostLebarBaru.join(", ");
+    alasan.push(adaTr ? tr("e.hostLebarBaru", { n: teksLebar }) : "e.hostLebarBaru");
+    tinggi = true;
+  }
+  if (hostTargetBaru.length > 0) {
+    const teksTarget = hostTargetBaru.join(", ");
+    alasan.push(adaTr ? tr("e.hostTargetBaru", { n: teksTarget }) : "e.hostTargetBaru");
+    if (
+      sBaru.permissions.some(
+        (i) =>
+          IZIN_TINGGI_HOST_LUAS.includes(i) ||
+          i === "declarativeNetRequest" ||
+          i === "declarativeNetRequestWithHostAccess"
+      )
+    ) {
+      tinggi = true;
+    }
+  }
+
+  let installTypeBaru = null;
+  if (sBaru.installType !== "normal" && sBaru.installType !== sLama.installType) {
+    installTypeBaru = sBaru.installType;
+    alasan.push(adaTr ? tr("e.installBerubah", { n: sBaru.installType }) : "e.installBerubah");
+    if (sBaru.installType === "sideload" || sBaru.installType === "admin") {
+      tinggi = true;
+    }
+  }
+
+  return {
+    naik: alasan.length > 0,
+    tinggi: alasan.length > 0 ? tinggi : false,
+    alasan: alasan,
+    izinBaru: izinBaru,
+    hostBaru: hostBaru,
+    installTypeBaru: installTypeBaru,
+  };
+}
+
+// Membandingkan peta snapshot lama dengan kondisi baru (daftar ExtensionInfo atau peta snapshot),
+// lalu mengembalikan daftar ekstensi yang mengalami kenaikan risiko saja.
+// Ekstensi baru yang belum punya snapshot lama dilewati (sudah ditangani jalur pemasangan).
+function bandingkanSnapshotIzin(snapshotLama, snapshotBaru, opsi) {
+  const petaLama = rapikanSnapshotIzin(snapshotLama);
+  if (Object.keys(petaLama).length === 0 || !snapshotBaru || typeof snapshotBaru !== "object") return [];
+
+  const situsDipantau = Array.isArray(opsi)
+    ? opsi
+    : opsi && typeof opsi === "object" && Array.isArray(opsi.situsDipantau)
+    ? opsi.situsDipantau
+    : undefined;
+  const abaikan =
+    opsi && typeof opsi === "object" && typeof opsi.idAbaikan === "string" ? opsi.idAbaikan.trim() : "";
+  const idTepercaya = new Set();
+  if (opsi && typeof opsi === "object" && Array.isArray(opsi.tepercaya)) {
+    for (const t of opsi.tepercaya) {
+      const idT = typeof t === "string" ? idEkstensiAman(t) : t && typeof t === "object" ? idEkstensiAman(t.id) : "";
+      if (idT) idTepercaya.add(idT);
+    }
+  }
+
+  const kandidat = [];
+  const sudah = new Set();
+  if (Array.isArray(snapshotBaru)) {
+    for (const info of snapshotBaru) {
+      if (!info || typeof info !== "object" || Array.isArray(info)) continue;
+      if (info.type !== undefined && info.type !== "extension") continue;
+      const id = idEkstensiAman(info.id);
+      if (!id || sudah.has(id) || (abaikan && id === abaikan) || idTepercaya.has(id)) continue;
+      const sidik = sidikIzinEkstensi(info);
+      if (!sidik) continue;
+      sudah.add(id);
+      const nama = typeof info.name === "string" && info.name.trim() !== "" ? info.name.trim() : id;
+      kandidat.push({ id: id, nama: nama, sidik: sidik });
+    }
+  } else {
+    for (const kunci of Object.keys(snapshotBaru)) {
+      const id = idEkstensiAman(kunci);
+      if (!id || sudah.has(id) || (abaikan && id === abaikan) || idTepercaya.has(id)) continue;
+      const entri = snapshotBaru[kunci];
+      if (!entri || typeof entri !== "object" || Array.isArray(entri)) continue;
+      if (entri.type !== undefined && entri.type !== "extension") continue;
+      const sidik = sidikIzinEkstensi(entri);
+      if (!sidik) continue;
+      sudah.add(id);
+      const nama =
+        typeof entri.name === "string" && entri.name.trim() !== ""
+          ? entri.name.trim()
+          : typeof entri.nama === "string" && entri.nama.trim() !== ""
+          ? entri.nama.trim()
+          : id;
+      kandidat.push({ id: id, nama: nama, sidik: sidik });
+    }
+  }
+
+  const kenaikan = [];
+  for (const item of kandidat) {
+    if (!Object.prototype.hasOwnProperty.call(petaLama, item.id)) continue;
+    const hasil = bandingkanSidikIzin(petaLama[item.id], item.sidik, situsDipantau);
+    if (!hasil.naik) continue;
+    kenaikan.push({
+      id: item.id,
+      nama: item.nama,
+      tinggi: hasil.tinggi,
+      alasan: hasil.alasan,
+      izinBaru: hasil.izinBaru,
+      hostBaru: hasil.hostBaru,
+      installTypeBaru: hasil.installTypeBaru,
+      sidik: item.sidik,
+    });
+  }
+  return kenaikan;
 }
 
 // Hanya ekstensi biasa dan bukan ekstensi ini sendiri yang diperiksa.

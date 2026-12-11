@@ -26,6 +26,7 @@ for (const k of dipakai) if (!k.endsWith('.') && !id.includes(k)) masalah.push('
 const AKHIRAN_DINAMIS = {
   'pilih.': ['dikenal', 'mirip', 'pelacak'],
   'bersih.sumber.': ['startup', 'jendela', 'manual', 'tab', 'darurat'],
+  'r.': ['httponly', 'secure', 'samesite'],
 };
 const awalanDinamis = new Set([...kode.matchAll(/tr\(\s*"([a-zA-Z0-9_.]+\.)"\s*\+/g)].map((m) => m[1]));
 for (const awalan of awalanDinamis) {

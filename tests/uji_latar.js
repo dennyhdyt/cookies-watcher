@@ -12,6 +12,7 @@ function buatLingkungan(opsi = {}) {
   const lencana = [];
   let daftarTab = (opsi.tabs || []).slice();
   let daftarCookie = (opsi.cookies || []).slice();
+  let daftarEkstensi = (opsi.ekstensiTerpasang || []).slice();
   let jumlahGetLocal = 0;
   let gagalSession = !!opsi.gagalSession;
   let gagalLocalGet = !!opsi.gagalLocalGet;
@@ -52,7 +53,12 @@ function buatLingkungan(opsi = {}) {
       async setBadgeBackgroundColor() {},
     },
     notifications: {
-      create(detail) { notifikasi.push(detail); },
+      create(idAtauDetail, detail) {
+        if (detail) notifikasi.push(Object.assign({ id: idAtauDetail }, detail));
+        else notifikasi.push(idAtauDetail);
+      },
+      onButtonClicked: { addListener() {} },
+      async clear() {},
     },
     permissions: {
       onAdded: { addListener() {} },
@@ -60,6 +66,7 @@ function buatLingkungan(opsi = {}) {
     management: {
       onInstalled: { addListener() {} },
       onEnabled: { addListener() {} },
+      async getAll() { return salin(daftarEkstensi); },
     },
     windows: {
       onRemoved: { addListener() {} },
@@ -71,6 +78,7 @@ function buatLingkungan(opsi = {}) {
       onReplaced: { addListener() {} },
       onRemoved: { addListener() {} },
       async query() { return salin(daftarTab); },
+      async remove(id) { daftarTab = daftarTab.filter((t) => t.id !== id); },
     },
     cookies: {
       onChanged: { addListener() {} },
@@ -157,7 +165,9 @@ function buatLingkungan(opsi = {}) {
     notifikasi,
     lencana,
     setTabs(t) { daftarTab = t.slice(); },
+    setEkstensi(e) { daftarEkstensi = e.slice(); },
     cookies() { return daftarCookie; },
+    tabs() { return daftarTab; },
     getJumlahGetLocal() { return jumlahGetLocal; },
     setGagalCookieGetAll(v) { gagalCookieGetAll = !!v; },
     setGagalLocalGet(v) { gagalLocalGet = !!v; },
@@ -561,6 +571,97 @@ const tunggu = () => new Promise((r) => setImmediate(r));
       env.localData.peringatan[0]);
     cek('rapikanPartitionKey menolak topLevelSite kosong',
       env.ctx.rapikanPartitionKey({ topLevelSite: '' }) === null);
+  }
+
+
+  // Roadmap #14/#16/#17: atribut lemah, umur panjang, fixation, tombol notifikasi domain tiruan
+  {
+    const env = buatLingkungan({
+      tabs: [{ id: 1, url: 'https://facebook.com/' }, { id: 2, url: 'https://faceb00k.com/login' }],
+      cookies: [{ domain: 'faceb00k.com', name: 'sid', path: '/', secure: true, storeId: '0' }],
+    });
+    await tunggu();
+    const lemah = { domain: '.facebook.com', name: 'c_user', path: '/', secure: false, httpOnly: false,
+      sameSite: 'no_restriction', storeId: '0', expirationDate: Date.now() / 1000 + 2 * 365 * 86400 };
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: lemah });
+    const jenis = (env.localData.peringatan || []).map((x) => x.jenis);
+    cek('#14 atribut lemah tercatat walau tab terbuka', jenis.includes('atribut'), jenis);
+    cek('#17 umur >1 tahun tercatat', jenis.includes('umur-panjang'), jenis);
+    cek('tab terbuka: tidak ada peringatan sesi/fixation', !jenis.includes('sesi'), jenis);
+    const atr = env.localData.peringatan.find((x) => x.jenis === 'atribut');
+    cek('#14 kode atribut lengkap', JSON.stringify(atr.kodeAtribut) === '["httponly","secure","samesite"]', atr);
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: lemah });
+    cek('#14/#17 dedup tidak spam', env.localData.peringatan.length === 2, env.localData.peringatan.length);
+
+    // Cookie kuat + terpartisi SameSite=None tidak ditandai atribut
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
+      domain: '.facebook.com', name: 'xs', path: '/', secure: true, httpOnly: true,
+      sameSite: 'no_restriction', storeId: '0',
+      partitionKey: { topLevelSite: 'https://facebook.com', hasCrossSiteAncestor: false } } });
+    cek('#14 cookie kuat/terpartisi tidak ditandai', env.localData.peringatan.length === 2, env.localData.peringatan);
+
+    // Fixation: tab facebook ditutup, cookie sesi ditulis eksplisit
+    env.setTabs([{ id: 2, url: 'https://faceb00k.com/login' }]);
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
+      domain: '.facebook.com', name: 'xs', path: '/', secure: true, httpOnly: true, sameSite: 'lax', storeId: '0' } });
+    const sesi = env.localData.peringatan.find((x) => x.jenis === 'sesi');
+    cek('#17 fixation tercatat saat tab tidak terbuka', !!sesi && sesi.fixasi === true, env.localData.peringatan);
+
+    // #16 domain tiruan: notifikasi bertombol, handler hapus cookie + tutup tab + buang peringatan
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
+      domain: 'faceb00k.com', name: 'sid', path: '/', secure: true, httpOnly: true, storeId: '0' } });
+    const notifDom = env.notifikasi.find((n) => n.buttons && n.buttons.length === 1);
+    cek('#16 notifikasi domain tiruan punya tombol', !!notifDom && !!notifDom.id, env.notifikasi);
+    cek('#16 peta notifDomain tersimpan di storage.session',
+      !!(env.sessionData.notifDomain && env.sessionData.notifDomain[notifDom.id]), env.sessionData.notifDomain);
+    await env.ctx.tanganiTombolNotifikasi(notifDom.id, 0);
+    cek('#16 tombol menghapus cookie domain tiruan', env.cookies().length === 0, env.cookies());
+    cek('#16 tombol menutup tab domain tiruan', env.tabs().length === 0, env.tabs());
+    cek('#16 peringatan domain-mirip dibuang setelah hapus berhasil',
+      !env.localData.peringatan.some((x) => x.jenis === 'domain-mirip'), env.localData.peringatan);
+  }
+  {
+    // Masa tenggang startup: fixation ditahan 2 menit pertama setelah browser dibuka
+    const env = buatLingkungan({ session: { mulaiBrowser: Date.now() } });
+    await tunggu();
+    await env.ctx.tanganiPerubahanCookie({ removed: false, cause: 'explicit', cookie: {
+      domain: '.facebook.com', name: 'xs', path: '/', secure: true, httpOnly: true, sameSite: 'lax', storeId: '0' } });
+    cek('#17 masa tenggang startup menahan fixation',
+      !(env.localData.peringatan || []).some((x) => x.jenis === 'sesi'), env.localData.peringatan);
+  }
+  {
+    // #15 kontrak Carbon: snapshot pertama diam, kenaikan izin dicatat, tepercaya dilewati, dedup
+    const env = buatLingkungan({
+      local: { ekstensiTepercaya: [{ id: 'aman9', nama: 'Aman' }] },
+      ekstensiTerpasang: [
+        { id: 'ext9', name: 'X', type: 'extension', enabled: true, installType: 'normal', permissions: [], hostPermissions: [] },
+        { id: 'aman9', name: 'Aman', type: 'extension', enabled: true, installType: 'normal', permissions: [], hostPermissions: [] },
+      ],
+    });
+    await tunggu();
+    cek('#15 snapshot pertama tidak memicu peringatan massal',
+      !(env.localData.peringatan || []).some((x) => x.jenis === 'ekstensi') &&
+      !!env.localData.snapshotIzinEkstensi.ext9, env.localData.peringatan);
+    env.setEkstensi([
+      { id: 'ext9', name: 'X', type: 'extension', enabled: true, installType: 'normal', permissions: ['cookies'], hostPermissions: ['<all_urls>'] },
+      { id: 'aman9', name: 'Aman', type: 'extension', enabled: true, installType: 'normal', permissions: ['cookies'], hostPermissions: ['<all_urls>'] },
+    ]);
+    await env.ctx.periksaPerubahanIzinEkstensi();
+    const peringatanIzin = (env.localData.peringatan || []).filter((x) => x.jenis === 'ekstensi');
+    cek('#15 kenaikan izin dicatat sekali, tepercaya dilewati',
+      peringatanIzin.length === 1 && peringatanIzin[0].idEkstensi === 'ext9' && peringatanIzin[0].nama === 'X',
+      peringatanIzin);
+    cek('#15 alasan diterjemahkan, bukan kode kunci e.*',
+      peringatanIzin.length === 1 && peringatanIzin[0].alasan.includes('cookies') &&
+      !peringatanIzin[0].alasan.includes('e.izinBaru') && !peringatanIzin[0].alasan.includes('{n}'),
+      peringatanIzin);
+    cek('#15 snapshot izin diperbarui di storage.local',
+      env.localData.snapshotIzinEkstensi.ext9.permissions.includes('cookies'), env.localData.snapshotIzinEkstensi);
+    const jumlahNotif = env.notifikasi.length;
+    await env.ctx.periksaPerubahanIzinEkstensi();
+    cek('#15 pemeriksaan ulang tanpa perubahan tidak spam',
+      (env.localData.peringatan || []).filter((x) => x.jenis === 'ekstensi').length === 1 &&
+      env.notifikasi.length === jumlahNotif, env.localData.peringatan);
   }
 
   console.log(gagal === 0 ? 'UJI_LATAR_OK (' + total + ' pemeriksaan)' : 'UJI_LATAR_ADA_MASALAH ' + gagal + '/' + total);

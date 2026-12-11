@@ -104,6 +104,18 @@ for (const d of ['bca.co.id','www.bca.co.id','bcashop.com','danamon.co.id','x.co
   if (r) { gagal++; console.log('MEREK PENDEK SALAH TANDA:', d, r.alasan); }
 }
 cek.push(du('xn--e1afmkfd.xn--p1ai') === 'xn--e1afmkfd.xn--p1ai', du('www.xn--e1afmkfd.xn--p1ai') === 'xn--e1afmkfd.xn--p1ai');
+
+// Roadmap #14/#17: helper murni atribut lemah & umur panjang
+const kodeLemah = f('kodeAtributLemah'), umurPanjang = f('cookieUmurPanjang');
+cek.push(
+  JSON.stringify(kodeLemah({ httpOnly: false, secure: false, sameSite: 'no_restriction' })) === '["httponly","secure","samesite"]',
+  kodeLemah({ httpOnly: true, secure: true, sameSite: 'lax' }).length === 0,
+  kodeLemah({ httpOnly: true, secure: true, sameSite: 'no_restriction', partitionKey: { topLevelSite: 'https://x.com' } }).length === 0,
+  kodeLemah(null).length === 0,
+  umurPanjang({ expirationDate: Date.now() / 1000 + 400 * 86400 }) === true,
+  umurPanjang({ expirationDate: Date.now() / 1000 + 30 * 86400 }) === false,
+  umurPanjang({}) === false
+);
 if (cek.some(x => !x)) { gagal++; console.log('FUNGSI WAKTU/KELOMPOK GAGAL', JSON.stringify(cek)); }
 console.log(gagal === 0 ? 'UJI_MURNI_OK (' + (harusDitandai.length + harusAman.length + cek.length) + ' pemeriksaan)' : 'UJI_MURNI_ADA_MASALAH ' + gagal);
 if (gagal !== 0) process.exitCode = 1;

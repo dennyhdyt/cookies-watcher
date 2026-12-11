@@ -747,6 +747,41 @@ async function hapusDataPenyimpananSitus(situs) {
 }
 
 // Daftar nama cookie sesi yang berlaku untuk satu situs.
+// Audit atribut cookie sesi (issue #14): mengembalikan daftar kode kelemahan
+// ("httponly" | "secure" | "samesite"), kosong = pengamanan cukup. Nilai cookie tidak dibaca.
+// SameSite=None pada cookie terpartisi (CHIPS) memang disyaratkan Chrome dan terisolasi
+// per situs penyemat, jadi tidak dihitung lemah.
+function kodeAtributLemah(cookie) {
+  const kode = [];
+  if (!cookie || typeof cookie !== "object") return kode;
+  if (!cookie.httpOnly) kode.push("httponly");
+  if (!cookie.secure) kode.push("secure");
+  if (cookie.sameSite === "no_restriction" && !cookie.partitionKey) kode.push("samesite");
+  return kode;
+}
+
+// Cookie sesi berumur sangat panjang (issue #17): expirationDate lebih dari 1 tahun dari sekarang.
+// Cookie sesi murni (tanpa expirationDate) tidak dihitung.
+function cookieUmurPanjang(cookie, sekarang) {
+  if (!cookie || typeof cookie.expirationDate !== "number" || !isFinite(cookie.expirationDate)) return false;
+  const kini = typeof sekarang === "number" ? sekarang : Date.now();
+  return cookie.expirationDate * 1000 > kini + 365 * 24 * 3600 * 1000;
+}
+
+// Menghapus SEMUA cookie milik satu domain (domain tiruan). Dipakai popup dan tombol notifikasi.
+async function hapusSemuaCookieDomain(domain) {
+  const bersih = bersihkanDomain(domain);
+  let jumlah = 0;
+  for (const cookie of await ambilCookie({ domain: bersih })) {
+    try {
+      if (await hapusCookie(cookie)) jumlah++;
+    } catch (e) {
+      // Satu cookie gagal tidak menghentikan sisanya.
+    }
+  }
+  return jumlah;
+}
+
 function namaSesiUntuk(situs, pengaturan) {
   if (situs && pengaturan.perSitus[situs]) return NAMA_COOKIE_SESI.concat(pengaturan.perSitus[situs]);
   return NAMA_COOKIE_SESI;

@@ -76,16 +76,6 @@ function buatChip(teksUtama, teksKecil, daftarTombol, kelasKecil) {
 
 // ---------- Fungsi bantu data ----------
 
-// Menghapus SEMUA cookie milik satu domain (dipakai untuk domain tiruan).
-async function hapusSemuaCookieDomain(domain) {
-  const bersih = bersihkanDomain(domain);
-  let jumlah = 0;
-  for (const cookie of await ambilCookie({ domain: bersih })) {
-    if (await hapusCookie(cookie)) jumlah++;
-  }
-  return jumlah;
-}
-
 // Merapikan teks yang diketik. "https://www.GitHub.com/abc" -> "github.com"
 // Mengembalikan null kalau bentuknya bukan domain yang valid.
 function rapikanNamaSitus(teks) {
@@ -198,7 +188,11 @@ async function tampilkanPeringatan() {
           true
         )
       : buatItem(
-          p.situs + " - " + p.nama,
+          (p.jenis === "atribut"
+            ? tr("b.atribut.judul", { s: p.situs })
+            : p.jenis === "umur-panjang"
+              ? tr("b.umur.judul", { s: p.situs })
+              : p.situs) + " - " + p.nama,
           p.alasan + " (" + waktu + ")",
           tr("p.hapusCk"),
           async () => {
@@ -292,15 +286,7 @@ function periksaRisiko(cookie, namaSesi) {
   const alasan = [];
   if (!namaSesi.includes(cookie.name.toLowerCase())) return alasan;
 
-  if (!cookie.httpOnly) {
-    alasan.push(tr("r.httponly"));
-  }
-  if (!cookie.secure) {
-    alasan.push(tr("r.secure"));
-  }
-  if (cookie.sameSite === "no_restriction") {
-    alasan.push(tr("r.samesite"));
-  }
+  for (const kode of kodeAtributLemah(cookie)) alasan.push(tr("r." + kode));
   return alasan;
 }
 
